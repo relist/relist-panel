@@ -47,12 +47,19 @@ fail() { printf '\033[31me2e-sandbox: FAIL\033[0m %s\n' "$*" >&2; exit 1; }
 mkdir -p "$OUT/dockercfg" "$OUT/install"
 chmod 700 "$OUT"
 [ -f "$OUT/dockercfg/config.json" ] || echo '{}' >"$OUT/dockercfg/config.json"
+# The host's Docker is the active context's socket, read before DOCKER_CONFIG is
+# swapped below: Docker Desktop on Linux serves ~/.docker/desktop/docker.sock and
+# no /var/run/docker.sock. Only a local unix socket counts; anything else (an
+# ssh:// or tcp:// context, a broken config) falls back to /var/run/docker.sock.
+HOST_DOCKER=$(env -u DOCKER_HOST -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH \
+	docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null || true)
+case $HOST_DOCKER in unix://*) ;; *) HOST_DOCKER=unix:///var/run/docker.sock ;; esac
 # A broken ~/.docker/config.json must not matter, and nothing here may reach
 # another Docker host by accident.
 export DOCKER_CONFIG="$OUT/dockercfg"
 # A proxy in the user's shell must not catch the loopback Docker API or curl.
 export NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1,localhost"
-host() { env -u DOCKER_HOST -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH docker "$@"; }
+host() { env -u DOCKER_TLS_VERIFY -u DOCKER_CERT_PATH DOCKER_HOST="$HOST_DOCKER" docker "$@"; }
 dind() { DOCKER_HOST="tcp://127.0.0.1:$(host_port 2376)" DOCKER_TLS_VERIFY=1 DOCKER_CERT_PATH="$OUT/certs" docker "$@"; }
 
 wait_for() { # wait_for <seconds> <command...>
