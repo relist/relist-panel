@@ -9,10 +9,24 @@
   text-rendering: optimizeLegibility;
 }
 
+/*
+ * The page always keeps room for its scrollbar, so content never jumps sideways when a page
+ * grows past the viewport (a list loading, a tab switch) or shrinks back.
+ */
+html {
+  scrollbar-gutter: stable;
+}
+
+/*
+ * antd's Modal / Drawer scroll lock hides the body's overflow and, on a long page, narrows the
+ * body by the scrollbar's width to make up for the scrollbar disappearing. With the gutter above
+ * the room stays reserved, so that narrowing would shift the page instead. Keep the body's width.
+ */
 body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
+  width: auto !important;
 }
 
 #root {
