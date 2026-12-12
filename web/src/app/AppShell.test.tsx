@@ -126,6 +126,7 @@ describe('Users and non-admins', () => {
         { path: '/docker', element: <h1>Docker screen</h1> },
         { path: '/audit', element: <h1>Audit screen</h1> },
         { path: '/registry', element: <h1>Registry screen</h1> },
+        { path: '/panel-settings', element: <h1>Panel settings screen</h1> },
       ] }],
       { initialEntries: [path] },
     );
@@ -205,7 +206,7 @@ describe('Users and non-admins', () => {
       { title: 'Data', items: ['Databases', 'Backup destinations'] },
       { title: 'Routing', items: ['Traefik', 'Certificates', 'Basic auth'] },
       { title: 'Security', items: ['Vulnerabilities', 'Audit log'] },
-      { title: 'Panel', items: ['Users', 'Panel update'] },
+      { title: 'Panel', items: ['Users', 'Panel update', 'Panel settings'] },
       { title: 'Recent Projects', items: [] },
     ]);
   });
@@ -213,6 +214,20 @@ describe('Users and non-admins', () => {
   it('shows a member the 403 result on the Registry page', async () => {
     vi.spyOn(api, 'authStatus').mockResolvedValue({ authenticated: true, user: member, access: { projects: [] } });
     renderShell('/registry');
+    expect(await screen.findByText("You don't have permission")).toBeTruthy();
+  });
+
+  it('opens Panel settings from the sider for an admin', async () => {
+    vi.spyOn(api, 'authStatus').mockResolvedValue({ authenticated: true, user: { ...member, isAdmin: true } });
+    const router = renderShell('/');
+    (await screen.findByRole('menuitem', { name: /Panel settings/ })).click();
+    await waitFor(() => expect(router.state.location.pathname).toBe('/panel-settings'));
+    expect(await screen.findByText('Panel settings screen')).toBeTruthy();
+  });
+
+  it('shows a member the 403 result on the Panel settings page', async () => {
+    vi.spyOn(api, 'authStatus').mockResolvedValue({ authenticated: true, user: member, access: { projects: [] } });
+    renderShell('/panel-settings');
     expect(await screen.findByText("You don't have permission")).toBeTruthy();
   });
 
