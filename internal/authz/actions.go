@@ -160,6 +160,7 @@ var Actions = map[string]string{
 	"POST /api/panel-update/check":                                        "panel_update.check",
 	"POST /api/panel-update/preflight":                                    "panel_update.preflight",
 	"PUT /api/panel-update/settings":                                      "panel_update.settings_update",
+	"PUT /api/panel-settings":                                             "panel_settings.update",
 	"POST /api/traefik/restart":                                           "traefik.restart",
 	"POST /api/traefik/config/apply":                                      "traefik.config_apply",
 	"POST /api/traefik/config/apply/ack":                                  "traefik.config_apply_ack",

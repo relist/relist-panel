@@ -36,6 +36,7 @@ import (
 	"relist-panel/internal/images"
 	"relist-panel/internal/metrics"
 	"relist-panel/internal/migration"
+	"relist-panel/internal/panelsettings"
 	"relist-panel/internal/panelupdate"
 	"relist-panel/internal/policy"
 	"relist-panel/internal/projects"
@@ -153,6 +154,8 @@ func NewHandler(ctx context.Context, d Deps) (http.Handler, func()) {
 		return access.View(), nil
 	})
 	authService.RegisterRoutes(mux)
+	panelSettings := panelsettings.New(db)
+	panelSettings.RegisterRoutes(mux)
 	externalRegistries := registryauth.NewStore(db)
 	composesService := composes.New(db, runner, dataDir).WithEngine(d.Engine).WithRegistryLogins(func(ctx context.Context) ([]string, error) {
 		list, err := externalRegistries.List(ctx)
