@@ -156,6 +156,10 @@ func NewHandler(ctx context.Context, d Deps) (http.Handler, func()) {
 	authService.RegisterRoutes(mux)
 	panelSettings := panelsettings.New(db)
 	panelSettings.RegisterRoutes(mux)
+	authService.WithBootSplash(func(ctx context.Context) (string, error) {
+		look, err := panelSettings.Store().BootSplash(ctx)
+		return string(look), err
+	})
 	externalRegistries := registryauth.NewStore(db)
 	composesService := composes.New(db, runner, dataDir).WithEngine(d.Engine).WithRegistryLogins(func(ctx context.Context) ([]string, error) {
 		list, err := externalRegistries.List(ctx)
