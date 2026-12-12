@@ -55,7 +55,7 @@ type Service struct {
 	// selfAuthenticated names further paths the cookie check skips because
 	// their handlers authenticate on their own.
 	selfAuthenticated func(path string) bool
-	// version is the build's version, shown by the public status route.
+	// version is the build's version, shown by the status route to a signed-in User.
 	version string
 	// access reports a signed-in User's roles for the status route; nil
 	// leaves "access" null.
@@ -97,7 +97,8 @@ func New(db *sql.DB) *Service {
 	return newServiceWithClock(db, time.Now)
 }
 
-// WithVersion sets the build version that GET /api/auth/status reports.
+// WithVersion sets the build version that GET /api/auth/status reports to a
+// signed-in User.
 // WithAccess makes the status route report fn's answer as "access": the
 // User's effective roles, which package auth cannot work out itself.
 func (s *Service) WithAccess(fn func(context.Context, User) (any, error)) *Service {
@@ -187,8 +188,11 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request) {
 		clearSessionCookieIfPresent(w, r)
 	}
 
-	body := map[string]any{"authenticated": authenticated, "version": s.version}
+	// The version goes only to a signed-in User: told to anyone, it lets a
+	// scanner pick the panels that still have a known vulnerability.
+	body := map[string]any{"authenticated": authenticated}
 	if authenticated {
+		body["version"] = s.version
 		body["user"] = map[string]any{"id": user.ID, "email": user.Email, "isAdmin": user.IsAdmin, "isOwner": user.IsOwner(),
 			"isApprover": s.approver != nil && s.approver(user)}
 		var access any

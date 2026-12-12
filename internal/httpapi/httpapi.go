@@ -117,7 +117,7 @@ type Deps struct {
 	// (ADR-0032); the zero values are every admin and no roots.
 	PolicyApprover policy.Approver
 	PolicyRoots    []string
-	// Version is the build version, shown by GET /api/auth/status.
+	// Version is the build version, shown by GET /api/auth/status once signed in.
 	Version string
 	// RegistryAuth is the Runner's source of registry logins; the handler
 	// sets it once its stores exist. Nil (tests) leaves pulls without logins.
