@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 
 import { api, onSessionLost } from './api';
-import type { AccessView, LoginResult, ProjectInput, SignedInUser } from './api';
+import type { AccessView, BootSplashLook, LoginResult, ProjectInput, SignedInUser } from './api';
 import type { Compose, ComposeDomains, DeploymentRequest, ComposeVariable, ComposePreview, EffectiveVariable, ServiceBindings, VariableSet, ComposeService, ComposeVolumes, Domain, DomainInput, EnvironmentVariable, HostMetrics, MetricWindow, OrphanVolume, Project, ServiceMetrics, VolumeListing, VolumeAccess, ZeroDowntimeService } from './types';
 import { findComposeLocation, findEnvironmentLocation, serviceFromFacts } from './types';
 import { pasteWrites } from './paste-writes';
@@ -48,6 +48,8 @@ export type AuthState = {
   user?: SignedInUser;
   /** A member's roles; null or absent for an admin. */
   access?: AccessView | null;
+  /** The panel's boot splash look, once a status has reported it. */
+  bootSplash?: BootSplashLook;
 };
 
 const signedOut: AuthState = { checked: true, authenticated: false };
@@ -216,7 +218,7 @@ export function PanelProvider({ children }: { children: ReactNode }) {
   const loadAuthStatus = useCallback(async () => {
     await track('auth-status', async () => {
       const status = await api.authStatus();
-      setAuth({ checked: true, authenticated: status.authenticated, user: status.user, access: status.access });
+      setAuth({ checked: true, authenticated: status.authenticated, user: status.user, access: status.access, bootSplash: status.bootSplash });
     });
   }, [track]);
 
@@ -233,7 +235,7 @@ export function PanelProvider({ children }: { children: ReactNode }) {
           // User; the next status read fills it in.
           try {
             const status = await api.authStatus();
-            setAuth({ checked: true, authenticated: status.authenticated, user: status.user, access: status.access });
+            setAuth({ checked: true, authenticated: status.authenticated, user: status.user, access: status.access, bootSplash: status.bootSplash });
           } catch {
             setAuth({ checked: true, authenticated: true });
           }

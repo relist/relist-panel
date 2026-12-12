@@ -140,8 +140,16 @@ export type AccessView = {
   projects: { id: number; role: Role | null; environments: { id: number; role: Role }[] }[];
 };
 
+/** The look of the splash that covers the panel while it loads (ADR-0054). */
+export type BootSplashLook = 'plain' | 'relist-chan';
+
+/** GET/PUT /api/panel-settings: settings that apply to the whole panel. */
+export type PanelSettings = { bootSplash: BootSplashLook };
+
 export type AuthStatus = {
   authenticated: boolean;
+  /** Present when authenticated and the panel could read it. */
+  bootSplash?: BootSplashLook;
   /** Present when authenticated. */
   user?: SignedInUser;
   /** Present when authenticated; null for an admin. */
@@ -410,6 +418,13 @@ export const api = {
   // A server Migration's lock on the old host (ADR-0018).
   migrationStatus: () => request<MigrationStatus>('/api/migration/status'),
   panelUpdateStatus: () => request<PanelUpdateStatus>('/api/panel-update/status'),
+  panelSettings: () => request<PanelSettings>('/api/panel-settings'),
+  savePanelSettings: (settings: PanelSettings) =>
+    request<PanelSettings>('/api/panel-settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(settings),
+    }),
   panelUpdateCheck: () => request<PanelUpdateStatus>('/api/panel-update/check', { method: 'POST' }),
   panelUpdateSettings: (checkEnabled: boolean) =>
     request<PanelUpdateStatus>('/api/panel-update/settings', {
