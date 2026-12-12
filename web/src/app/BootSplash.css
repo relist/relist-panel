@@ -90,7 +90,7 @@
 
 /*
  * The plain look: nothing until --rp-boot-reveal-delay (PLAIN_REVEAL_MS into
- * the page), so a fast load shows no spinner; then the spinner and label fade in.
+ * this boot; negative once past, so a remount starts revealed), so a fast load shows no spinner; then the spinner and label fade in.
  */
 .rp-boot__plain {
   display: flex;
@@ -100,6 +100,11 @@
   opacity: 0;
   animation: rp-boot-reveal 150ms ease-out forwards;
   animation-delay: var(--rp-boot-reveal-delay);
+}
+
+/* Leaving before or during the reveal: freeze it, so no ghost spinner fades in under the fade-out. */
+.rp-boot--leaving .rp-boot__plain {
+  animation-play-state: paused;
 }
 
 @keyframes rp-boot-reveal {

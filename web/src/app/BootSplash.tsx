@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react';
 import { useState } from 'react';
 
 import type { BootSplashLook } from '../data/api';
+import { bootElapsed, useBootClock } from './boot-clock';
 import { PLAIN_REVEAL_MS } from './boot-readiness';
 import black from '../assets/relist-chan-black.webp';
 import silver from '../assets/relist-chan-silver.webp';
@@ -26,13 +27,13 @@ const mascot = MASCOTS[Math.floor(Math.random() * MASCOTS.length)];
  * what is still loading, so an empty screen never reads as lost data.
  *
  * Its `look` is a panel setting (ADR-0054). The plain look is an empty cover
- * until `PLAIN_REVEAL_MS` into the page, then a spinner and the label fade in,
- * so a fast load shows no spinner at all. The Relist-chan look shows her at
+ * until `PLAIN_REVEAL_MS` into this boot (`boot-clock.ts`), then a spinner and
+ * the label fade in, so a fast load shows no spinner at all. The Relist-chan look shows her at
  * once, waiting with the visitor.
  *
- * The two mount one after the other, so the reveal and the loops count from
- * the page clock rather than from mount: the hand-over neither restarts the
- * reveal nor jumps the float back.
+ * The two mount one after the other, so the reveal counts from the boot's
+ * start and the loops from the page clock rather than from mount: the
+ * hand-over neither restarts the reveal nor jumps the float back.
  */
 export function BootSplash({ label, look, leaving = false, fadeMs = 0 }: {
   label: string;
@@ -42,7 +43,9 @@ export function BootSplash({ label, look, leaving = false, fadeMs = 0 }: {
 }) {
   const { token } = theme.useToken();
   const [phase] = useState(() => -(performance.now() % LOOP_MS));
-  const [revealDelay] = useState(() => Math.max(0, PLAIN_REVEAL_MS - performance.now()));
+  // Negative once the reveal has passed: a remounted splash starts its fade-in at its end.
+  const [revealDelay] = useState(() => PLAIN_REVEAL_MS - bootElapsed());
+  useBootClock();
   const style = {
     '--rp-boot-loop-offset': `${phase}ms`,
     '--rp-boot-fade': `${fadeMs}ms`,

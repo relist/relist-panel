@@ -7,10 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BOOT_CAP_MS, BOOT_MIN_MS } from './boot-readiness';
 import { BOOT_FADE_MS, BootGate, useBootHold } from './BootGate';
 import { BootSplash } from './BootSplash';
+import { resetBootClock } from './boot-clock';
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => {
   cleanup();
+  resetBootClock();
   vi.useRealTimers();
 });
 
@@ -137,11 +139,31 @@ describe('BootGate, plain look', () => {
     expect(splash()).toBeNull();
   });
 
-  it('keeps the page clock across the hand-over from RequireAuth', async () => {
-    await act(() => vi.advanceTimersByTimeAsync(300));
+  it('keeps the boot clock across the hand-over from RequireAuth', async () => {
     const { rerender } = render(<BootSplash label="Checking sign-in" look="plain" />);
+    await act(() => vi.advanceTimersByTimeAsync(300));
     rerender(<BootGate look="plain" lockSettled={false}><p>the app</p></BootGate>);
     const content = splash()?.querySelector<HTMLElement>('.rp-boot__plain');
     expect(content?.style.getPropertyValue('--rp-boot-reveal-delay')).toBe('100ms');
+  });
+
+  it('keeps a spinner already shown when the hand-over comes after the reveal', async () => {
+    const { rerender } = render(<BootSplash label="Checking sign-in" look="plain" />);
+    await act(() => vi.advanceTimersByTimeAsync(700));
+    rerender(<BootGate look="plain" lockSettled={false}><p>the app</p></BootGate>);
+    const content = splash()?.querySelector<HTMLElement>('.rp-boot__plain');
+    // A negative delay starts the remounted fade-in at its end: no blink.
+    expect(content?.style.getPropertyValue('--rp-boot-reveal-delay')).toBe('-300ms');
+  });
+
+  it('shows no spinner after a sign-in long after the page loaded', async () => {
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    const { rerender } = render(<BootGate look="plain" lockSettled><Hold waitingOn="Loading projects" /></BootGate>);
+    expect(splash()?.querySelector<HTMLElement>('.rp-boot__plain')?.style.getPropertyValue('--rp-boot-reveal-delay')).toBe('400ms');
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    rerender(<BootGate look="plain" lockSettled><Hold waitingOn={null} /></BootGate>);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    await fadeOut();
+    expect(splash()).toBeNull();
   });
 });

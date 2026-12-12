@@ -45,15 +45,15 @@ export function bootWaitingOn({ lockSettled, holds, capped, minShown }: BootFact
   return minShown ? null : ALMOST_READY;
 }
 
-/** How long a plain splash stays an empty cover before its spinner fades in, on the page clock. */
+/** How long a plain splash stays an empty cover before its spinner fades in, on the boot clock (`boot-clock.ts`). */
 export const PLAIN_REVEAL_MS = 400;
 
 /** How long a plain splash's spinner stays at least once shown, so it never flashes. */
 export const PLAIN_MIN_VISIBLE_MS = 500;
 
 /**
- * How long a plain splash must still wait before it may leave, given the page
- * clock (`performance.now()`): nothing before its spinner has shown, else
+ * How long a plain splash must still wait before it may leave, given the boot
+ * clock (`bootElapsed()`): nothing before its spinner has shown, else
  * until the spinner has been up for its minimum.
  */
 export function plainLeaveDelay(pageMs: number): number {

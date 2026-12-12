@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useId, useMemo, useReducer, useRe
 import type { ReactNode } from 'react';
 
 import type { BootSplashLook } from '../data/api';
+import { bootElapsed } from './boot-clock';
 import { ALMOST_READY, BOOT_CAP_MS, BOOT_MIN_MS, bootWaitingOn, CHECKING_SIGN_IN, plainLeaveDelay } from './boot-readiness';
 import { BootSplash } from './BootSplash';
 
@@ -37,7 +38,7 @@ type Phase = 'waiting' | 'leaving' | 'done';
  * read and every `useBootHold` has let go (`boot-readiness.ts`), and its
  * look's minimum has passed: `BOOT_MIN_MS` for Relist-chan; for the plain look
  * none while its spinner has not shown, else `PLAIN_MIN_VISIBLE_MS` of it on
- * the page clock (`plainLeaveDelay`). It then fades
+ * the boot clock (`plainLeaveDelay`, `boot-clock.ts`). It then fades
  * and unmounts for the rest of this gate's life — later reloads belong to their
  * controls (GUIDELINES §8).
  *
@@ -81,7 +82,7 @@ export function BootGate({ lockSettled, look, children }: { lockSettled: boolean
       setLabel(waitingOn);
       return;
     }
-    const hold = plain && !capped ? plainLeaveDelay(performance.now()) : 0;
+    const hold = plain && !capped ? plainLeaveDelay(bootElapsed()) : 0;
     if (hold === 0) {
       setPhase('leaving');
       return;
