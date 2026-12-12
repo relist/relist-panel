@@ -6,6 +6,8 @@ import (
 	"errors"
 	"log"
 	"net/http"
+
+	"relist-panel/internal/audit"
 )
 
 type Service struct{ store *Store }
@@ -52,6 +54,7 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not save Panel settings")
 		return
 	}
+	audit.Detail(r.Context(), "bootSplash", body.BootSplash)
 	s.get(w, r)
 }
 
