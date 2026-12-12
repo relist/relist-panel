@@ -19,6 +19,7 @@ vi.mock('../data/store', () => ({
     isPending: () => false,
     loadAuthStatus: mocks.loadAuthStatus,
   }),
+  useAuthState: () => ({ checked: true, authenticated: true, bootSplash: 'relist-chan' }),
 }));
 
 afterEach(() => {

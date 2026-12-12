@@ -6,6 +6,7 @@ import { ApiError, api } from '../data/api';
 import type { MigrationStatus } from '../data/migration';
 import { usePanel } from '../data/store';
 import { MigrationLockPage } from '../pages/MigrationLockPage';
+import { useBootLook } from './boot-look';
 import { CHECKING_SIGN_IN } from './boot-readiness';
 import { BootGate } from './BootGate';
 import { BootSplash } from './BootSplash';
@@ -19,13 +20,14 @@ import { paths } from './paths';
  * screen the API implies (setup on first run, sign-in after) — at whatever deep
  * link they arrived on, which sign-in sends them back to.
  *
- * Relist-chan's boot splash covers the wait: first for the status, then, via
+ * The boot splash, in the panel's look (ADR-0054), covers the wait: first for the status, then, via
  * `BootGate`, over the mounted app until its first data is in. It steps aside
  * at once for the sign-in redirect, the Retry card and the lock page.
  */
 export function RequireAuth() {
   const { auth, loadAuthStatus, isPending } = usePanel();
   const location = useLocation();
+  const look = useBootLook();
   // The provider settles the status once on mount, tracking the request under
   // `auth-status`. "Unchecked with nothing in flight, after having been
   // pending" means that read failed: surface Retry rather than a spinner that
@@ -68,7 +70,7 @@ export function RequireAuth() {
         </CenteredScreen>
       );
     }
-    return <BootSplash label={CHECKING_SIGN_IN} />;
+    return <BootSplash label={CHECKING_SIGN_IN} look={look} />;
   }
 
   const screen = entryScreen(auth);
@@ -85,7 +87,7 @@ export function RequireAuth() {
     );
   }
   return (
-    <BootGate lockSettled={lock.settled}>
+    <BootGate lockSettled={lock.settled} look={look}>
       <Outlet />
     </BootGate>
   );

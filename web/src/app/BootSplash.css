@@ -87,3 +87,33 @@
     animation: none;
   }
 }
+
+/*
+ * The plain look: nothing until --rp-boot-reveal-delay (PLAIN_REVEAL_MS into
+ * the page), so a fast load shows no spinner; then the spinner and label fade in.
+ */
+.rp-boot__plain {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  opacity: 0;
+  animation: rp-boot-reveal 150ms ease-out forwards;
+  animation-delay: var(--rp-boot-reveal-delay);
+}
+
+@keyframes rp-boot-reveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Still hidden until the reveal, so a fast load stays blank, but no fade or spin. */
+  .rp-boot__plain {
+    animation-duration: 1ms;
+  }
+
+  .rp-boot__plain .ant-spin * {
+    animation: none;
+  }
+}
