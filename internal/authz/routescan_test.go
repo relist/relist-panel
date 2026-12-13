@@ -155,6 +155,8 @@ var adminOnly = []string{
 	"POST /api/panel-update/preflight",
 	"POST /api/panel-update/apply",
 	"POST /api/panel-update/cancel",
+	"GET /api/panel-settings",
+	"PUT /api/panel-settings",
 	"POST /api/ssh-keys",
 	"PATCH /api/ssh-keys/{id}",
 	"DELETE /api/ssh-keys/{id}",

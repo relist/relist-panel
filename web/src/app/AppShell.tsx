@@ -1,4 +1,4 @@
-import { AppstoreOutlined, AuditOutlined, BuildOutlined, CloudDownloadOutlined, CloudUploadOutlined, CloudServerOutlined, ConsoleSqlOutlined, ContainerOutlined, DashboardOutlined, DatabaseOutlined, FolderOutlined, GlobalOutlined, KeyOutlined, LockOutlined, MenuOutlined, RocketOutlined, SafetyCertificateOutlined, SafetyOutlined, SyncOutlined, TeamOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, AuditOutlined, BuildOutlined, CloudDownloadOutlined, CloudUploadOutlined, CloudServerOutlined, ConsoleSqlOutlined, ContainerOutlined, DashboardOutlined, DatabaseOutlined, FolderOutlined, GlobalOutlined, KeyOutlined, LockOutlined, MenuOutlined, RocketOutlined, SafetyCertificateOutlined, SafetyOutlined, SettingOutlined, SyncOutlined, TeamOutlined } from '@ant-design/icons';
 import {
   Alert,
   App,
@@ -125,6 +125,8 @@ export function AppShell() {
             ? 'docker'
           : resolved.pattern === 'panel-update'
             ? 'panel-update'
+          : resolved.pattern === 'panel-settings'
+            ? 'panel-settings'
           : resolved.pattern === 'images'
             ? 'images'
           : resolved.pattern === 'builders'
@@ -244,6 +246,7 @@ export function AppShell() {
       children: [
         { key: 'users', icon: <TeamOutlined />, label: 'Users' },
         { key: 'panel-update', icon: <CloudDownloadOutlined />, label: 'Panel update' },
+        { key: 'panel-settings', icon: <SettingOutlined />, label: 'Panel settings' },
       ],
     },
     recentProjects,
@@ -257,6 +260,7 @@ export function AppShell() {
     if (key === 'deployments') return navigate(paths.deployments);
     if (key === 'docker') return navigate(paths.docker);
     if (key === 'panel-update') return navigate(paths.panelUpdate);
+    if (key === 'panel-settings') return navigate(paths.panelSettings);
     if (key === 'images') return navigate(paths.images);
     if (key === 'builders') return navigate(paths.builders);
     if (key === 'registry') return navigate(paths.registry);
@@ -288,6 +292,8 @@ export function AppShell() {
         trail.push({ title: <Link to={paths.overview}>Overview</Link> }, { title: 'Docker' });
       } else if (resolved?.pattern === 'panel-update') {
         trail.push({ title: <Link to={paths.overview}>Overview</Link> }, { title: 'Panel update' });
+      } else if (resolved?.pattern === 'panel-settings') {
+        trail.push({ title: <Link to={paths.overview}>Overview</Link> }, { title: 'Panel settings' });
       } else if (resolved?.pattern === 'images') {
         trail.push({ title: <Link to={paths.overview}>Overview</Link> }, { title: 'Images' });
       } else if (resolved?.pattern === 'builders') {

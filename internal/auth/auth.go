@@ -63,6 +63,9 @@ type Service struct {
 	// approver reports whether a User may approve a Compose that violates
 	// the Compose policy, for the status route; nil answers false.
 	approver func(User) bool
+	// bootSplash reports the panel's boot splash look for the status route;
+	// nil, or an error, leaves "bootSplash" out.
+	bootSplash func(context.Context) (string, error)
 	// failedLogins caps the failed sign-ins one address records.
 	failedLogins *audit.Limiter
 }
@@ -109,6 +112,14 @@ func (s *Service) WithAccess(fn func(context.Context, User) (any, error)) *Servi
 // WithApprover makes the status route say whether the User is an approver.
 func (s *Service) WithApprover(fn func(User) bool) *Service {
 	s.approver = fn
+	return s
+}
+
+// WithBootSplash makes the status route report fn's answer as "bootSplash"
+// to a signed-in User: the look of the splash that covers the panel while it
+// loads (ADR-0054). A failed read leaves it out rather than failing sign-in.
+func (s *Service) WithBootSplash(fn func(context.Context) (string, error)) *Service {
+	s.bootSplash = fn
 	return s
 }
 
@@ -203,6 +214,13 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		body["access"] = access
+		if s.bootSplash != nil {
+			if look, err := s.bootSplash(r.Context()); err != nil {
+				log.Printf("auth: boot splash: %v", err)
+			} else {
+				body["bootSplash"] = look
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, body)
 }

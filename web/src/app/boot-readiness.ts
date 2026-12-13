@@ -15,7 +15,7 @@
 /** How long the splash waits at most before showing the panel as it is. */
 export const BOOT_CAP_MS = 15_000;
 
-/** How long the splash stays at least, so Relist-chan is seen rather than flashed. */
+/** How long the Relist-chan splash stays at least, so she is seen rather than flashed. */
 export const BOOT_MIN_MS = 3_000;
 
 /** The splash's wording while the Migration lock's first read is in flight. */
@@ -43,4 +43,19 @@ export function bootWaitingOn({ lockSettled, holds, capped, minShown }: BootFact
     if (waitingOn !== null) return waitingOn;
   }
   return minShown ? null : ALMOST_READY;
+}
+
+/** How long a plain splash stays an empty cover before its spinner fades in, on the boot clock (`boot-clock.ts`). */
+export const PLAIN_REVEAL_MS = 400;
+
+/** How long a plain splash's spinner stays at least once shown, so it never flashes. */
+export const PLAIN_MIN_VISIBLE_MS = 500;
+
+/**
+ * How long a plain splash must still wait before it may leave, given the boot
+ * clock (`bootElapsed()`): nothing before its spinner has shown, else
+ * until the spinner has been up for its minimum.
+ */
+export function plainLeaveDelay(pageMs: number): number {
+  return pageMs < PLAIN_REVEAL_MS ? 0 : Math.max(0, PLAIN_REVEAL_MS + PLAIN_MIN_VISIBLE_MS - pageMs);
 }

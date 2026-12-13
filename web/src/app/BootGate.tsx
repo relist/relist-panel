@@ -1,7 +1,9 @@
 import { createContext, useContext, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
-import { BOOT_CAP_MS, BOOT_MIN_MS, bootWaitingOn, CHECKING_SIGN_IN } from './boot-readiness';
+import type { BootSplashLook } from '../data/api';
+import { bootElapsed } from './boot-clock';
+import { ALMOST_READY, BOOT_CAP_MS, BOOT_MIN_MS, bootWaitingOn, CHECKING_SIGN_IN, plainLeaveDelay } from './boot-readiness';
 import { BootSplash } from './BootSplash';
 
 /** How long the splash takes to fade once the panel is ready. */
@@ -33,8 +35,10 @@ type Phase = 'waiting' | 'leaving' | 'done';
 /**
  * The first paint after sign-in: the app mounts underneath at once, so its own
  * loads start, while the splash covers it until the Migration lock has been
- * read, every `useBootHold` has let go and `BOOT_MIN_MS` has passed
- * (`boot-readiness.ts`). It then fades
+ * read and every `useBootHold` has let go (`boot-readiness.ts`), and its
+ * look's minimum has passed: `BOOT_MIN_MS` for Relist-chan; for the plain look
+ * none while its spinner has not shown, else `PLAIN_MIN_VISIBLE_MS` of it on
+ * the boot clock (`plainLeaveDelay`, `boot-clock.ts`). It then fades
  * and unmounts for the rest of this gate's life — later reloads belong to their
  * controls (GUIDELINES §8).
  *
@@ -42,7 +46,7 @@ type Phase = 'waiting' | 'leaving' | 'done';
  * children's: by then every hold of the commit has been registered, so a hand
  * over between two holds within one commit cannot open a gap.
  */
-export function BootGate({ lockSettled, children }: { lockSettled: boolean; children: ReactNode }) {
+export function BootGate({ lockSettled, look, children }: { lockSettled: boolean; look: BootSplashLook; children: ReactNode }) {
   const registered = useRef(new Map<string, string | null>());
   const [version, changed] = useReducer((n: number) => n + 1, 0);
   const holds = useMemo<Holds>(() => ({
@@ -72,13 +76,22 @@ export function BootGate({ lockSettled, children }: { lockSettled: boolean; chil
 
   useEffect(() => {
     if (phase !== 'waiting') return;
-    const waitingOn = bootWaitingOn({ lockSettled, holds: registered.current.values(), capped, minShown });
-    if (waitingOn === null) {
-      setPhase('leaving');
-    } else {
+    const plain = look === 'plain';
+    const waitingOn = bootWaitingOn({ lockSettled, holds: registered.current.values(), capped, minShown: plain || minShown });
+    if (waitingOn !== null) {
       setLabel(waitingOn);
+      return;
     }
-  }, [capped, lockSettled, minShown, phase, version]);
+    const hold = plain && !capped ? plainLeaveDelay(bootElapsed()) : 0;
+    if (hold === 0) {
+      setPhase('leaving');
+      return;
+    }
+    // A spinner that has just shown stays its minimum, then this runs again.
+    setLabel(ALMOST_READY);
+    const timer = setTimeout(changed, hold);
+    return () => clearTimeout(timer);
+  }, [capped, lockSettled, look, minShown, phase, version]);
 
   useEffect(() => {
     if (phase !== 'leaving') return;
@@ -90,7 +103,7 @@ export function BootGate({ lockSettled, children }: { lockSettled: boolean; chil
     <BootContext.Provider value={phase === 'waiting' ? holds : undefined}>
       {/* Underneath the splash the app is unreachable by keyboard, too. */}
       <div inert={phase === 'waiting'}>{children}</div>
-      {phase !== 'done' && <BootSplash fadeMs={BOOT_FADE_MS} label={label} leaving={phase === 'leaving'} />}
+      {phase !== 'done' && <BootSplash fadeMs={BOOT_FADE_MS} label={label} leaving={phase === 'leaving'} look={look} />}
     </BootContext.Provider>
   );
 }

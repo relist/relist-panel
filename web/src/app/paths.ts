@@ -30,6 +30,7 @@ export const paths = {
   vulnerabilities: '/vulnerabilities',
   docker: '/docker',
   panelUpdate: '/panel-update',
+  panelSettings: '/panel-settings',
   environment: (projectId: number | string, environmentId: number | string, tab = 'composes') =>
     `/projects/${projectId}/env/${environmentId}/${tab}`,
   monitoring: '/monitoring',
@@ -96,6 +97,7 @@ export const routePaths = [
   { path: 'vulnerabilities' },
   { path: 'docker' },
   { path: 'panel-update' },
+  { path: 'panel-settings' },
   { path: 'deployments' },
   { path: 'account' },
   { path: 'projects' },
