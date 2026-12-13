@@ -17,9 +17,9 @@ describe('ProjectMembersTab', () => {
   it('adds a member and saves the whole list in one call', async () => {
     vi.spyOn(api, 'listProjectGrants').mockResolvedValue([{ userId: 2, email: 'bob@example.com', projectId: 1, environmentId: null, role: 'viewer' }]);
     vi.spyOn(api, 'listUsers').mockResolvedValue([
-      { id: 1, email: 'owner@example.com', isAdmin: true, isOwner: true, status: 'active', twoFactorEnabled: false, lastLoginAt: null, createdAt: '' },
-      { id: 2, email: 'bob@example.com', isAdmin: false, isOwner: false, status: 'active', twoFactorEnabled: false, lastLoginAt: null, createdAt: '' },
-      { id: 3, email: 'carol@example.com', isAdmin: false, isOwner: false, status: 'active', twoFactorEnabled: false, lastLoginAt: null, createdAt: '' },
+      { id: 1, email: 'owner@example.com', isAdmin: true, isOwner: true, status: 'active', twoFactorEnabled: false, passkeyCount: 0, lastLoginAt: null, createdAt: '' },
+      { id: 2, email: 'bob@example.com', isAdmin: false, isOwner: false, status: 'active', twoFactorEnabled: false, passkeyCount: 0, lastLoginAt: null, createdAt: '' },
+      { id: 3, email: 'carol@example.com', isAdmin: false, isOwner: false, status: 'active', twoFactorEnabled: false, passkeyCount: 0, lastLoginAt: null, createdAt: '' },
     ]);
     const put = vi.spyOn(api, 'putProjectGrants').mockResolvedValue([]);
     const user = userEvent.setup();

@@ -63,7 +63,7 @@ test('an admin creates a group and a user in the browser, and reveals the passwo
   await page.goto('/signin');
   await page.getByLabel(/email/i).fill(env.adminEmail);
   await page.getByLabel(/password/i).first().fill(env.adminPassword);
-  await page.getByRole('button', { name: /sign in/i }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.waitForURL((u) => !u.pathname.startsWith('/signin'));
 
   await page.getByRole('menuitem', { name: 'Basic auth' }).click();

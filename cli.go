@@ -67,13 +67,13 @@ func runResetTwoFactor(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	recordCLI(db, "cli.reset_2fa", map[string]any{"email": result.Email})
+	recordCLI(db, "cli.reset_2fa", map[string]any{"email": result.Email, "passkeysRemoved": result.PasskeysRemoved})
 	state := "two-factor was off"
 	if result.WasEnabled {
 		state = "two-factor was on"
 	}
-	fmt.Fprintf(stdout, "Reset two-factor for %s (%s); revoked %d sessions.\n",
-		result.Email, state, result.SessionsRevoked)
+	fmt.Fprintf(stdout, "Reset two-factor for %s (%s); removed %d passkeys; revoked %d sessions.\n",
+		result.Email, state, result.PasskeysRemoved, result.SessionsRevoked)
 	return 0
 }
 

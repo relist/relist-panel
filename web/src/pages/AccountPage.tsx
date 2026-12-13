@@ -3,9 +3,11 @@ import { Alert, App, Button, Card, Flex, Form, Input, Modal, QRCode, Skeleton, S
 import { useCallback, useEffect, useState } from 'react';
 
 import { ChangePasswordCard } from '../components/ChangePasswordCard';
+import { PasskeysCard } from '../components/PasskeysCard';
 import { PageHeader } from '../components/primitives';
 import { api } from '../data/api';
 import type { Account, TwoFactorSetup } from '../data/api';
+import { usePanel } from '../data/store';
 import { enableStepIndex, RESET_COMMAND } from './account-view';
 import type { EnableStep } from './account-view';
 
@@ -31,6 +33,7 @@ function errorMessage(reason: unknown): string {
  */
 export function AccountPage() {
   const { message } = App.useApp();
+  const { auth, loadAuthStatus } = usePanel();
   const [account, setAccount] = useState<Account>();
   const [loadError, setLoadError] = useState<string>();
 
@@ -188,7 +191,7 @@ export function AccountPage() {
               )}
               <div>
                 <Text style={{ display: 'block' }} type="secondary">
-                  Lost your authenticator? Run this on the host to turn two-factor off and clear the sign-in lock:
+                  Lost your authenticator? Run this on the host to turn two-factor off, remove your passkeys and clear the sign-in lock:
                 </Text>
                 <Text code copyable>
                   {RESET_COMMAND}
@@ -196,6 +199,14 @@ export function AccountPage() {
               </div>
             </Flex>
           </Card>
+
+          <PasskeysCard
+            onChanged={() => void loadAccount()}
+            onSignedOut={() => void loadAuthStatus().catch(() => undefined)}
+            passkeys={account.passkeys}
+            rpId={auth.passkeyRpId}
+            twoFactorEnabled={account.twoFactorEnabled}
+          />
         </Flex>
       ) : (
         !loadError && (

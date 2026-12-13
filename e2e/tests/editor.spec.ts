@@ -36,7 +36,7 @@ test('Monaco loads only when an editor opens, with its YAML worker', async ({ pa
   await page.goto('/signin');
   await page.getByLabel(/email/i).fill(env.adminEmail);
   await page.getByLabel(/password/i).first().fill(env.adminPassword);
-  await page.getByRole('button', { name: /sign in/i }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.waitForURL((u) => !u.pathname.startsWith('/signin'));
   // The panel polls in the background, so the network never goes idle; the
   // sidebar means the app has booted.

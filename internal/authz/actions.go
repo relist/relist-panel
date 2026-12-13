@@ -9,11 +9,15 @@ package authz
 // TestEveryChangeHasAnAction fails on a registered change with no action.
 var Actions = map[string]string{
 	// Your own account.
-	"POST /api/auth/logout":      "auth.logout",
-	"POST /api/auth/password":    "auth.password_change",
-	"POST /api/auth/2fa/setup":   "auth.2fa_setup",
-	"POST /api/auth/2fa/enable":  "auth.2fa_enable",
-	"POST /api/auth/2fa/disable": "auth.2fa_disable",
+	"POST /api/auth/logout":           "auth.logout",
+	"POST /api/auth/password":         "auth.password_change",
+	"POST /api/auth/2fa/setup":        "auth.2fa_setup",
+	"POST /api/auth/2fa/enable":       "auth.2fa_enable",
+	"POST /api/auth/2fa/disable":      "auth.2fa_disable",
+	"POST /api/auth/passkeys/options": "passkey.options",
+	"POST /api/auth/passkeys":         "passkey.create",
+	"PATCH /api/auth/passkeys/{id}":   "passkey.update",
+	"DELETE /api/auth/passkeys/{id}":  "passkey.delete",
 
 	// Users and Grants.
 	"POST /api/users":               "user.create",

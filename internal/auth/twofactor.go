@@ -90,9 +90,16 @@ func (s *Service) account(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	passkeys, err := s.passkeyViews(r.Context(), adminID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "authentication is temporarily unavailable")
+		return
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"email":            email,
 		"twoFactorEnabled": secret.Valid,
+		"passkeys":         passkeys,
 		// The password is still the one RELIST_ADMIN_PASSWORD seeded, on installs
 		// from before create-admin.
 		"passwordFromEnv": fromEnv,

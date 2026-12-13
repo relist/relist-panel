@@ -30,7 +30,7 @@ vi.mock('../data/api', async (importOriginal) => ({
 }));
 vi.mock('../data/store', () => ({ usePanel: () => panel }));
 
-const base = { twoFactorEnabled: false, lastLoginAt: null, createdAt: '2026-11-01T00:00:00Z' };
+const base = { twoFactorEnabled: false, passkeyCount: 0, lastLoginAt: null, createdAt: '2026-11-01T00:00:00Z' };
 const ownerRow: PanelUser = { ...base, id: 1, email: 'owner@example.com', isAdmin: true, isOwner: true, status: 'active', twoFactorEnabled: true };
 const secondRow: PanelUser = { ...base, id: 2, email: 'second@example.com', isAdmin: true, isOwner: false, status: 'active' };
 const bobRow: PanelUser = { ...base, id: 3, email: 'bob@example.com', isAdmin: false, isOwner: false, status: 'active' };

@@ -117,6 +117,13 @@ import type {
 } from './types';
 import type { MetricWindow } from './types';
 import type { MigrationStatus } from './migration';
+import type {
+  AuthenticationResponseJSON,
+  PublicKeyCredentialCreationOptionsJSON,
+  PublicKeyCredentialRequestOptionsJSON,
+  RegistrationResponseJSON,
+} from '@simplewebauthn/browser';
+
 import type { PanelUpdateStatus, PreviewResponse } from './panel-update';
 
 /** The signed-in User as `/api/auth/status` reports it. */
@@ -154,6 +161,8 @@ export type AuthStatus = {
   user?: SignedInUser;
   /** Present when authenticated; null for an admin. */
   access?: AccessView | null;
+  /** The domain passkeys work on (RELIST_DOMAIN); absent when passkeys are off (ADR-0055). */
+  passkeyRpId?: string;
 };
 
 /** One Grant: on the Project when `environmentId` is null. */
@@ -204,6 +213,7 @@ export type UserStatus = 'invited' | 'active' | 'disabled';
 export type PanelUser = SignedInUser & {
   status: UserStatus;
   twoFactorEnabled: boolean;
+  passkeyCount: number;
   lastLoginAt: string | null;
   createdAt: string;
 };
@@ -211,10 +221,28 @@ export type PanelUser = SignedInUser & {
 /** An invite or reset link's token, shown once. */
 export type IssuedLink = { token: string; expiresAt: string; kind: 'invite' | 'reset' };
 
-/** The signed-in admin account: its email and whether two-factor is on. */
+/** One of the signed-in User's passkeys (ADR-0055). */
+export type Passkey = {
+  id: number;
+  name: string;
+  /** The domain it was made for; it works only there. */
+  rpId: string;
+  /** Kept by a password manager or a phone's keychain, so it follows the person to other devices. */
+  synced: boolean;
+  /** False when it was made for another domain, or passkeys are off. */
+  usable: boolean;
+  createdAt: string;
+  lastUsedAt: string | null;
+};
+
+/** A passkey prompt the server started: the id its answer goes back with, and the browser's options. */
+export type PasskeyCeremony<Options> = { ceremonyId: string; publicKey: Options };
+
+/** The signed-in admin account: its email, whether two-factor is on, and its passkeys. */
 export type Account = {
   email: string;
   twoFactorEnabled: boolean;
+  passkeys: Passkey[];
   /** The password is still the one RELIST_ADMIN_PASSWORD seeded, on installs from before create-admin. */
   passwordFromEnv: boolean;
 };
@@ -498,6 +526,27 @@ export const api = {
     throw new ApiError(response.status, await responseError(response));
   },
   logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
+
+  /** Starts a passkey sign-in; the options name no User, so the browser offers every passkey it holds. */
+  passkeyLoginOptions: () =>
+    request<PasskeyCeremony<PublicKeyCredentialRequestOptionsJSON>>('/api/auth/passkey/login/options', { method: 'POST' }),
+  /** Finishes a passkey sign-in; the session cookie is set on success, every refusal is one 401. */
+  passkeyLogin: (ceremonyId: string, credential: AuthenticationResponseJSON) =>
+    request<{ authenticated: boolean; email: string }>('/api/auth/passkey/login', jsonInit('POST', { ceremonyId, credential })),
+  /**
+   * Starts adding a passkey after checking the password, and the code when
+   * two-factor is on: a 401 with `codeRequired` asks for it.
+   */
+  passkeyRegisterOptions: (password: string, code?: string) =>
+    request<PasskeyCeremony<PublicKeyCredentialCreationOptionsJSON>>(
+      '/api/auth/passkeys/options',
+      jsonInit('POST', code ? { password, code } : { password }),
+    ),
+  passkeyRegister: (ceremonyId: string, credential: RegistrationResponseJSON, name: string) =>
+    request<Passkey>('/api/auth/passkeys', jsonInit('POST', { ceremonyId, credential, name })),
+  renamePasskey: (id: number, name: string) => request<Passkey>(`/api/auth/passkeys/${id}`, jsonInit('PATCH', { name })),
+  /** `signedOut` when this session signed in with that passkey, which ended it. */
+  deletePasskey: (id: number) => request<{ signedOut: boolean }>(`/api/auth/passkeys/${id}`, { method: 'DELETE' }),
 
   /** The Account page's read: the admin's email and two-factor state. */
   account: () => request<Account>('/api/auth/account', { method: 'GET' }),

@@ -30,8 +30,8 @@ function renderPage(userId: number) {
 }
 
 const users = [
-  { id: 1, email: 'owner@example.com', isAdmin: true, isOwner: true, status: 'active' as const, twoFactorEnabled: false, lastLoginAt: null, createdAt: '' },
-  { id: 2, email: 'bob@example.com', isAdmin: false, isOwner: false, status: 'active' as const, twoFactorEnabled: false, lastLoginAt: null, createdAt: '' },
+  { id: 1, email: 'owner@example.com', isAdmin: true, isOwner: true, status: 'active' as const, twoFactorEnabled: false, passkeyCount: 0, lastLoginAt: null, createdAt: '' },
+  { id: 2, email: 'bob@example.com', isAdmin: false, isOwner: false, status: 'active' as const, twoFactorEnabled: false, passkeyCount: 0, lastLoginAt: null, createdAt: '' },
 ];
 
 beforeEach(() => {

@@ -24,7 +24,7 @@ describe('Deployments navigation', () => {
     const originalMatchMedia = window.matchMedia;
     vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({ ...originalMatchMedia(query), matches: query.includes('max-width: 991.98px') }));
     vi.spyOn(api, 'authStatus').mockResolvedValue({ authenticated: true });
-    vi.spyOn(api, 'account').mockResolvedValue({ email: 'admin@example.com', passwordFromEnv: false, twoFactorEnabled: false });
+    vi.spyOn(api, 'account').mockResolvedValue({ email: 'admin@example.com', passwordFromEnv: false, twoFactorEnabled: false, passkeys: [] });
     vi.spyOn(api, 'listProjects').mockResolvedValue([]);
     vi.spyOn(api, 'globalDeploymentQueue').mockResolvedValue([]);
     const router = createMemoryRouter([{ element: <AppShell />, children: [
@@ -48,7 +48,7 @@ describe('Deployments navigation', () => {
 
   it('shows the queued count and opens the global page with selected menu and breadcrumb', async () => {
     vi.spyOn(api, 'authStatus').mockResolvedValue({ authenticated: true });
-    vi.spyOn(api, 'account').mockResolvedValue({ email: 'admin@example.com', passwordFromEnv: false, twoFactorEnabled: false });
+    vi.spyOn(api, 'account').mockResolvedValue({ email: 'admin@example.com', passwordFromEnv: false, twoFactorEnabled: false, passkeys: [] });
     vi.spyOn(api, 'listProjects').mockResolvedValue([]);
     vi.spyOn(api, 'globalDeploymentQueue').mockResolvedValue([
       { status: 'running' } as never, { status: 'queued' } as never, { status: 'queued' } as never,
@@ -72,7 +72,7 @@ describe('Deployments navigation', () => {
   });
   it('shows the host Critical count on Vulnerabilities and hides it when scanning is off', async () => {
     vi.spyOn(api, 'authStatus').mockResolvedValue({ authenticated: true });
-    vi.spyOn(api, 'account').mockResolvedValue({ email: 'admin@example.com', passwordFromEnv: false, twoFactorEnabled: false });
+    vi.spyOn(api, 'account').mockResolvedValue({ email: 'admin@example.com', passwordFromEnv: false, twoFactorEnabled: false, passkeys: [] });
     vi.spyOn(api, 'listProjects').mockResolvedValue([]);
     vi.spyOn(api, 'globalDeploymentQueue').mockResolvedValue([]);
     const summary = vi.spyOn(api, 'vulnSummary').mockResolvedValue({
@@ -103,7 +103,7 @@ describe('Deployments navigation', () => {
 describe('Panel version footer', () => {
   it('shows the running version under the sider', async () => {
     vi.spyOn(api, 'authStatus').mockResolvedValue({ authenticated: true });
-    vi.spyOn(api, 'account').mockResolvedValue({ email: 'admin@example.com', passwordFromEnv: false, twoFactorEnabled: false });
+    vi.spyOn(api, 'account').mockResolvedValue({ email: 'admin@example.com', passwordFromEnv: false, twoFactorEnabled: false, passkeys: [] });
     vi.spyOn(api, 'listProjects').mockResolvedValue([]);
     vi.spyOn(api, 'globalDeploymentQueue').mockResolvedValue([]);
     vi.spyOn(api, 'panelUpdateStatus').mockResolvedValue({ version: '0.1.0-rc.1', development: false, available: null } as never);
@@ -135,7 +135,7 @@ describe('Users and non-admins', () => {
   }
 
   beforeEach(() => {
-    vi.spyOn(api, 'account').mockResolvedValue({ email: 'bob@example.com', passwordFromEnv: false, twoFactorEnabled: false });
+    vi.spyOn(api, 'account').mockResolvedValue({ email: 'bob@example.com', passwordFromEnv: false, twoFactorEnabled: false, passkeys: [] });
     vi.spyOn(api, 'listProjects').mockResolvedValue([]);
     vi.spyOn(api, 'globalDeploymentQueue').mockResolvedValue([]);
     vi.spyOn(api, 'vulnSummary').mockResolvedValue({ enabled: false } as never);
@@ -243,7 +243,7 @@ describe('Mobile navigation trigger', () => {
     const originalMatchMedia = window.matchMedia;
     vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({ ...originalMatchMedia(query), matches: query.includes('max-width: 991.98px') }));
     vi.spyOn(api, 'authStatus').mockResolvedValue({ authenticated: true });
-    vi.spyOn(api, 'account').mockResolvedValue({ email: 'admin@example.com', passwordFromEnv: false, twoFactorEnabled: false });
+    vi.spyOn(api, 'account').mockResolvedValue({ email: 'admin@example.com', passwordFromEnv: false, twoFactorEnabled: false, passkeys: [] });
     vi.spyOn(api, 'listProjects').mockResolvedValue([]);
     vi.spyOn(api, 'globalDeploymentQueue').mockResolvedValue([]);
     const router = createMemoryRouter([{ element: <AppShell />, children: [{ path: '/', element: <h1>Home</h1> }] }]);
