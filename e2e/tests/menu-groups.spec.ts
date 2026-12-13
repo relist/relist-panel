@@ -13,7 +13,7 @@ const groups: [string | null, [string, string][]][] = [
   ['Data', [['Databases', '/databases'], ['Backup destinations', '/backup-destinations']]],
   ['Routing', [['Traefik', '/traefik'], ['Certificates', '/certificates'], ['Basic auth', '/basic-auth']]],
   ['Security', [['Vulnerabilities', '/vulnerabilities'], ['Audit log', '/audit']]],
-  ['Panel', [['Users', '/users'], ['Panel update', '/panel-update']]],
+  ['Panel', [['Users', '/users'], ['Panel update', '/panel-update'], ['Panel settings', '/panel-settings']]],
 ];
 
 async function signIn(page: Page) {
@@ -48,5 +48,5 @@ test('every grouped item opens its page in one click', async ({ page }) => {
       await expect(page.getByText("You don't have permission")).toHaveCount(0);
     }
   }
-  await expect(page.locator('.ant-breadcrumb')).toHaveText(/^Overview\s*\/\s*Panel update$/);
+  await expect(page.locator('.ant-breadcrumb')).toHaveText(/^Overview\s*\/\s*Panel settings$/);
 });
