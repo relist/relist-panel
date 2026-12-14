@@ -142,6 +142,71 @@ describe('RunsSection', () => {
     expect((screen.getByRole('textbox', { name: 'Dockerfile' }) as HTMLInputElement).value).toBe('Other');
   });
 
+  describe('switching between Image and Build', () => {
+    const image = 'services:\n  web:\n    image: nginx\n';
+
+    it('keeps the build until an image is typed, and flags the empty field', async () => {
+      const user = userEvent.setup();
+      const h = harness(build);
+      render(<RunsSection {...h} doc={open(build)} onConnectSource={vi.fn()} service="web" source={source} />);
+      await user.click(screen.getByRole('radio', { name: 'Image' }).closest('label')!);
+      expect(h.apply).not.toHaveBeenCalled();
+      expect(h.onInvalid).toHaveBeenLastCalledWith('image', true);
+      expect(screen.getByText('Type an image. Until then the file keeps building from Source.')).toBeTruthy();
+      const field = screen.getByPlaceholderText('nginx:1.27') as HTMLInputElement;
+      expect(field.value).toBe('');
+      await user.type(field, 'r');
+      expect(h.apply).toHaveBeenCalledTimes(1);
+      expect(h.texts.at(-1)).toBe('services:\n  web:\n    image: r\n');
+    });
+
+    it('keeps the image until a folder is given, and flags the empty field', async () => {
+      const user = userEvent.setup();
+      const h = harness(image);
+      render(<RunsSection {...h} doc={open(image)} onConnectSource={vi.fn()} service="web" source={source} />);
+      await user.click(screen.getByRole('radio', { name: 'Build from Source' }).closest('label')!);
+      expect(h.apply).not.toHaveBeenCalled();
+      expect(h.onInvalid).toHaveBeenLastCalledWith('folder', true);
+      expect(screen.getByText('Type a folder, or press Enter for the whole repository. Until then the file keeps its image.')).toBeTruthy();
+      await user.click(screen.getByRole('textbox', { name: 'Folder in repo' }));
+      await user.paste('api');
+      expect(h.apply).toHaveBeenCalledTimes(1);
+      expect(h.texts.at(-1)).toBe('services:\n  web:\n    build: ./src/api\n');
+    });
+
+    it('writes the whole repository on Enter with the folder empty', async () => {
+      const user = userEvent.setup();
+      const h = harness(image);
+      render(<RunsSection {...h} doc={open(image)} onConnectSource={vi.fn()} service="web" source={source} />);
+      await user.click(screen.getByRole('radio', { name: 'Build from Source' }).closest('label')!);
+      await user.type(screen.getByRole('textbox', { name: 'Dockerfile' }), 'Dockerfile.prod');
+      await user.tab();
+      expect(h.apply).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('textbox', { name: 'Folder in repo' }));
+      await user.keyboard('{Enter}');
+      expect(h.apply).toHaveBeenCalledTimes(1);
+      expect(h.texts.at(-1)).toBe('services:\n  web:\n    build:\n      context: ./src\n      dockerfile: Dockerfile.prod\n');
+    });
+
+    it('drops the flag and writes nothing when switched back', async () => {
+      const user = userEvent.setup();
+      const h = harness(image);
+      render(<RunsSection {...h} doc={open(image)} onConnectSource={vi.fn()} service="web" source={source} />);
+      await user.click(screen.getByRole('radio', { name: 'Build from Source' }).closest('label')!);
+      await user.click(screen.getByRole('radio', { name: 'Image' }).closest('label')!);
+      expect(h.apply).not.toHaveBeenCalled();
+      expect(h.onInvalid).toHaveBeenLastCalledWith('folder', false);
+      expect((screen.getByPlaceholderText('nginx:1.27') as HTMLInputElement).value).toBe('nginx');
+    });
+
+    it('flags a Service whose image is empty', () => {
+      const text = 'services:\n  web:\n    command: run\n';
+      const h = harness(text);
+      render(<RunsSection {...h} doc={open(text)} onConnectSource={vi.fn()} service="web" source={source} />);
+      expect(h.onInvalid).toHaveBeenCalledWith('image', true);
+    });
+  });
+
   it('shows a read-only reason with a way to YAML', async () => {
     const user = userEvent.setup();
     const text = 'services:\n  web:\n    image: a\n    build: ./src\n';

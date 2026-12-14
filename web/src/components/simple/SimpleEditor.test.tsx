@@ -282,7 +282,7 @@ describe('SimpleEditor', () => {
     const onDraft = vi.fn();
     render(<Harness initial={'services:\n  api:\n    image: x\n    command:   run\n'} onDraft={onDraft} />);
     await user.click(screen.getByText('Web address'));
-    await user.type(screen.getByRole('spinbutton', { name: 'Port' }), '8');
+    await user.type(screen.getByRole('spinbutton', { name: 'Port' }), '8{Enter}');
     const tidy = (await screen.findByText(/Simple mode will tidy/)).closest('[role="dialog"]') as HTMLElement;
     await user.click(within(tidy).getByRole('button', { name: 'Cancel' }));
     expect(onDraft).not.toHaveBeenCalled();

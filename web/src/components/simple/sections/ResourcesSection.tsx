@@ -1,9 +1,10 @@
-import { Button, Flex, InputNumber, Select, Space, Typography } from 'antd';
+import { Button, Flex, Select, Space, Typography } from 'antd';
 import { useState } from 'react';
 
 import { readResources, writeCpus, writeMemory, writeStopGrace, type Field } from '../../../data/compose-simple/resources';
 import type { Memory } from '../../../data/compose-simple/units';
 import type { SectionProps } from '../SimpleEditor';
+import { CommitNumber } from './CommitNumber';
 import { SectionBlock } from './SectionBlock';
 
 function Labeled({ children, label }: { children: React.ReactNode; label: string }) {
@@ -45,10 +46,10 @@ export function ResourcesSection({ apply, doc, onOpenYaml, service }: SectionPro
             <RawField onOpenYaml={open('mem_limit', resources.where.memory)} raw={resources.memory.raw} />
           ) : (
             <Space.Compact>
-              <InputNumber
+              <CommitNumber
                 aria-label="Memory"
                 min={1}
-                onChange={(value) => apply((d) => writeMemory(d, service, value === null ? null : { amount: Math.round(value), unit: shownUnit }))}
+                onCommit={(value) => apply((d) => writeMemory(d, service, value === null ? null : { amount: Math.round(value), unit: shownUnit }))}
                 precision={0}
                 value={memory?.amount ?? null}
               />
@@ -72,10 +73,10 @@ export function ResourcesSection({ apply, doc, onOpenYaml, service }: SectionPro
             <RawField onOpenYaml={open('cpus', resources.where.cpus)} raw={resources.cpus.raw} />
           ) : (
             <Space.Compact>
-              <InputNumber
+              <CommitNumber
                 aria-label="CPUs"
                 min={0.01}
-                onChange={(value) => apply((d) => writeCpus(d, service, value))}
+                onCommit={(value) => apply((d) => writeCpus(d, service, value))}
                 step={0.25}
                 value={valueOf(resources.cpus)}
               />
@@ -88,10 +89,10 @@ export function ResourcesSection({ apply, doc, onOpenYaml, service }: SectionPro
             <RawField onOpenYaml={open('stop_grace_period', resources.where.stopGrace)} raw={resources.stopGrace.raw} />
           ) : (
             <Space.Compact>
-              <InputNumber
+              <CommitNumber
                 aria-label="Time to stop"
                 min={1}
-                onChange={(value) => apply((d) => writeStopGrace(d, service, value === null ? null : Math.round(value)))}
+                onCommit={(value) => apply((d) => writeStopGrace(d, service, value === null ? null : Math.round(value)))}
                 precision={0}
                 value={valueOf(resources.stopGrace)}
               />

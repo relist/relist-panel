@@ -1,8 +1,9 @@
-import { Flex, Input, InputNumber, Segmented, Space, Tag, Typography } from 'antd';
+import { Flex, Input, Segmented, Space, Tag, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 
 import { readHealth, validWebPath, webCheckCommand, writeHealth, type Health, type HealthTiming } from '../../../data/compose-simple/health';
 import type { SectionProps } from '../SimpleEditor';
+import { CommitNumber } from './CommitNumber';
 import { ReadOnlyNote, SectionBlock } from './SectionBlock';
 
 type Mode = Health['kind'];
@@ -34,30 +35,32 @@ function build(row: Row): Health | null {
   return row.command.trim() === '' ? null : { command: row.command.trim(), kind: 'command', timing: row.timing };
 }
 
-function Timing({ onChange, timing }: { onChange(timing: HealthTiming): void; timing: HealthTiming }) {
+const whole = (value: number | null) => (value === null ? null : Math.round(value));
+
+function Timing({ onCommit, timing }: { onCommit(timing: HealthTiming): void; timing: HealthTiming }) {
   return (
     <Flex align="center" gap={8} wrap>
       <span>Every</span>
-      <InputNumber
+      <CommitNumber
         aria-label="Interval seconds"
         min={1}
-        onChange={(value) => onChange({ ...timing, interval: value === null ? null : Math.round(value) })}
+        onCommit={(value) => onCommit({ ...timing, interval: whole(value) })}
         precision={0}
         value={timing.interval}
       />
       <span>s · unhealthy after</span>
-      <InputNumber
+      <CommitNumber
         aria-label="Retries"
         min={1}
-        onChange={(value) => onChange({ ...timing, retries: value === null ? null : Math.round(value) })}
+        onCommit={(value) => onCommit({ ...timing, retries: whole(value) })}
         precision={0}
         value={timing.retries}
       />
       <span>failures · allow</span>
-      <InputNumber
+      <CommitNumber
         aria-label="Start period seconds"
         min={0}
-        onChange={(value) => onChange({ ...timing, startPeriod: value === null ? null : Math.round(value) })}
+        onCommit={(value) => onCommit({ ...timing, startPeriod: whole(value) })}
         precision={0}
         value={timing.startPeriod}
       />
@@ -168,18 +171,11 @@ export function HealthSection({
       {row.mode === 'web' && (
         <Space.Compact>
           <Space.Addon>http://localhost:</Space.Addon>
-          <InputNumber
+          {/* No min or max: a port out of range is flagged, not silently clamped. */}
+          <CommitNumber
             aria-label="Port"
             controls={false}
-            max={65535}
-            min={1}
-            onBlur={settle}
-            onChange={(value) => {
-              const next = { ...row, port: value };
-              if (value !== null && build(next)) write(next);
-              else type({ port: value });
-            }}
-            precision={0}
+            onCommit={(port) => write({ ...row, port })}
             status={portBad ? 'error' : undefined}
             style={{ width: 90 }}
             value={row.port}
@@ -195,6 +191,7 @@ export function HealthSection({
           />
         </Space.Compact>
       )}
+      {portBad && <Typography.Text type="danger">A port is a whole number from 1 to 65535</Typography.Text>}
       {pathBad && <Typography.Text type="danger">{pathError(row.path)}</Typography.Text>}
       {row.mode === 'command' && (
         <Input
@@ -208,7 +205,7 @@ export function HealthSection({
       )}
       {row.mode !== 'off' && (
         <>
-          <Timing onChange={(timing) => write({ ...row, timing })} timing={row.timing} />
+          <Timing onCommit={(timing) => write({ ...row, timing })} timing={row.timing} />
           <Typography.Text type="secondary">Docker runs this inside the container, so the image needs wget or curl.</Typography.Text>
         </>
       )}
