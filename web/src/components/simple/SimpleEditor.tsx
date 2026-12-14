@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Document } from 'yaml';
 
 import { openCompose } from '../../data/compose-simple/document';
-import { addService, deleteService, serviceNames } from '../../data/compose-simple/services';
+import { addService, deleteBlockedBy, deleteService, serviceNames } from '../../data/compose-simple/services';
 import type { ComposePolicy } from '../../data/api';
 import { usePanel } from '../../data/store';
 import type {
@@ -73,6 +73,8 @@ export function SimpleEditor({
   const { apply, cancelTidy, confirmTidy, tidy } = useSimpleDraft(draft, setDraft);
   const [picked, setPicked] = useState<string>();
   const [adding, setAdding] = useState(false);
+  // The name of an add the tidy notice is holding; picked once it lands, forgotten if cancelled.
+  const [heldPick, setHeldPick] = useState<string>();
   const { loadDomains } = usePanel();
   const [domains, setDomains] = useState<{ composeId: number; payload?: ComposeDomains }>();
 
@@ -151,6 +153,7 @@ export function SimpleEditor({
             fact={services.find((fact) => fact.name === selected)}
             names={{ compose: compose.name, environment: environment.name, project: project.name }}
             onConnectSource={onConnectSource}
+            deleteBlocked={deleteBlockedBy(opened.doc, selected)}
             onDelete={() => confirmDelete(selected)}
             onInvalid={onInvalid ?? noInvalid}
             onOpenDomains={() => onOpenDomains(selected)}
@@ -166,9 +169,12 @@ export function SimpleEditor({
         existing={names}
         onAdd={(input) => {
           setAdding(false);
-          // Picked even when the tidy notice holds the edit: the Service is selected once it lands.
-          setPicked(input.name);
-          if (apply((d) => addService(d, input)) && input.reach === 'internet') onOpenDomains(input.name);
+          if (apply((d) => addService(d, input))) {
+            setPicked(input.name);
+            if (input.reach === 'internet') onOpenDomains(input.name);
+          } else {
+            setHeldPick(input.name);
+          }
         }}
         onCancel={() => setAdding(false)}
         open={adding}
@@ -179,8 +185,15 @@ export function SimpleEditor({
           after={tidy.after}
           before={tidy.before}
           lines={tidy.lines}
-          onCancel={cancelTidy}
-          onConfirm={confirmTidy}
+          onCancel={() => {
+            setHeldPick(undefined);
+            cancelTidy();
+          }}
+          onConfirm={() => {
+            if (heldPick !== undefined) setPicked(heldPick);
+            setHeldPick(undefined);
+            confirmTidy();
+          }}
           open
         />
       )}

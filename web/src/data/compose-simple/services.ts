@@ -1,4 +1,4 @@
-import { isMap, isScalar, isSeq, YAMLMap, type Document } from 'yaml';
+import { isAlias, isMap, isScalar, isSeq, visit, YAMLMap, type Document, type Node } from 'yaml';
 
 import { slugify } from './alias';
 import { serviceMap } from './document';
@@ -90,4 +90,37 @@ export function deleteService(doc: Document.Parsed, name: string): { cleaned: st
     }
   }
   return { cleaned };
+}
+
+/** Why deleting the Service would break the file, or null. An anchor used by an alias outside the Service cannot go with it. */
+export function deleteBlockedBy(doc: Document.Parsed, name: string): string | null {
+  const node = doc.getIn(['services', name], true);
+  if (!isMap(node) && !isSeq(node) && !isScalar(node) && !isAlias(node)) {
+    return null;
+  }
+  const anchors = new Set<string>();
+  const inside = new Set<unknown>();
+  visit(node, {
+    Alias: (_key, alias) => {
+      inside.add(alias);
+    },
+    Node: (_key, child: Node) => {
+      if ('anchor' in child && child.anchor) {
+        anchors.add(child.anchor);
+      }
+    },
+  });
+  if (anchors.size === 0) {
+    return null;
+  }
+  let used = false;
+  visit(doc, {
+    Alias: (_key, alias) => {
+      if (!inside.has(alias) && anchors.has(alias.source)) {
+        used = true;
+        return visit.BREAK;
+      }
+    },
+  });
+  return used ? 'Its YAML anchor is used elsewhere · Delete in YAML' : null;
 }

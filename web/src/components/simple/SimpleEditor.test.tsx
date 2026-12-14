@@ -141,4 +141,43 @@ describe('SimpleEditor', () => {
     expect(written).toBe('services:\n  web:\n    image: nginx\n');
     expect(await screen.findByText('Also removed db from depends_on in web')).toBeTruthy();
   });
+
+  async function openMenu(user: ReturnType<typeof userEvent.setup>, name: string) {
+    await user.click(within(screen.getByRole('menu')).getByText(name));
+    await user.click(screen.getByRole('button', { name: `More for ${name}` }));
+    return await screen.findByRole('menuitem', { name: 'Delete' });
+  }
+
+  it('disables Delete for a Service whose anchor is used elsewhere', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<Harness initial={'services:\n  base: &b\n    image: a\n  web: *b\n'} />);
+    expect((await openMenu(user, 'base')).getAttribute('aria-disabled')).toBe('true');
+    unmount();
+    render(<Harness initial={'services:\n  db: &d\n    image: a\n  web:\n    image: b\n    depends_on: *d\n'} />);
+    expect((await openMenu(user, 'db')).getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('deletes a Service that is itself an alias', async () => {
+    const user = userEvent.setup();
+    let written = '';
+    render(<Harness initial={'services:\n  base: &b\n    image: a\n  web: *b\n'} onDraft={(text) => (written = text)} />);
+    await user.click(await openMenu(user, 'web'));
+    const dialog = (await screen.findAllByText('Delete web from docker-compose.yml?'))[0].closest('[role="dialog"]') as HTMLElement;
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    expect(written).toBe('services:\n  base: &b\n    image: a\n');
+  });
+
+  it('keeps the picked Service when a held add is cancelled', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={'services:\n  web:\n    image: nginx\n    command:   run\n  db:\n    image: x\n'} />);
+    await user.click(screen.getByText('db'));
+    await user.click(screen.getByRole('button', { name: '+ Add a service' }));
+    const dialog = (await screen.findByPlaceholderText('cache')).closest('[role="dialog"]') as HTMLElement;
+    await user.type(within(dialog).getByPlaceholderText('cache'), 'cache');
+    await user.type(within(dialog).getByPlaceholderText('nginx:1.27'), 'redis:7');
+    await user.click(within(dialog).getByRole('button', { name: 'Add cache' }));
+    const tidy = (await screen.findByText(/Simple mode will tidy/)).closest('[role="dialog"]') as HTMLElement;
+    await user.click(within(tidy).getByRole('button', { name: 'Cancel' }));
+    expect(document.querySelector('.ant-card-head-title')?.textContent).toContain('db');
+  });
 });

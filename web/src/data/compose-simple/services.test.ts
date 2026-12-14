@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { applyEdit, openCompose } from './document';
 import { WITH_COMMENTS } from './fixtures';
-import { addService, deleteService, serviceNames, validateServiceName, volumeKeyFor, type NewService } from './services';
+import { addService, deleteBlockedBy, deleteService, serviceNames, validateServiceName, volumeKeyFor, type NewService } from './services';
 
 function open(text: string) {
   const opened = openCompose(text);
@@ -134,5 +134,21 @@ services:
     });
     expect(cleaned).toEqual([]);
     expect(out).toContain('depends_on: *dep');
+  });
+});
+
+describe('deleteBlockedBy', () => {
+  const REASON = 'Its YAML anchor is used elsewhere · Delete in YAML';
+  it('blocks a Service whose anchor an alias elsewhere uses', () => {
+    expect(deleteBlockedBy(open('services:\n  base: &b\n    image: a\n  web: *b\n'), 'base')).toBe(REASON);
+  });
+  it('blocks when a node inside the Service carries the used anchor', () => {
+    expect(deleteBlockedBy(open('services:\n  db: &d\n    image: a\n  web:\n    image: b\n    depends_on: *d\n'), 'db')).toBe(REASON);
+    expect(deleteBlockedBy(open('services:\n  a:\n    labels: &l\n      x: y\n  b:\n    labels: *l\n'), 'a')).toBe(REASON);
+  });
+  it('allows a Service that is itself an alias, or whose anchor is unused or used only inside it', () => {
+    expect(deleteBlockedBy(open('services:\n  base: &b\n    image: a\n  web: *b\n'), 'web')).toBeNull();
+    expect(deleteBlockedBy(open('services:\n  a: &b\n    image: a\n'), 'a')).toBeNull();
+    expect(deleteBlockedBy(open('services:\n  a:\n    x: &p\n      k: v\n    y: *p\n'), 'a')).toBeNull();
   });
 });

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { message } from 'antd';
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -77,5 +78,21 @@ describe('useSimpleDraft', () => {
     expect(() => act(() => result.current.apply((doc) => doc.setIn(['a'], 1)))).not.toThrow();
     expect(setDraft).not.toHaveBeenCalled();
     expect(result.current.tidy).toBeNull();
+  });
+
+  it('leaves the draft alone and shows the error when an edit throws', () => {
+    const setDraft = vi.fn();
+    const error = vi.spyOn(message, 'error').mockImplementation((() => undefined) as never);
+    const { result } = renderHook(() => useSimpleDraft(FOUR_SPACE, setDraft));
+    let written: boolean | undefined;
+    act(() => {
+      written = result.current.apply(() => {
+        throw new Error('boom');
+      });
+    });
+    expect(written).toBe(false);
+    expect(setDraft).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledWith('Simple mode could not make this change: boom');
+    error.mockRestore();
   });
 });

@@ -1,5 +1,5 @@
 import { EllipsisOutlined } from '@ant-design/icons';
-import { Button, Card, Dropdown, Flex, Tag } from 'antd';
+import { Button, Card, Dropdown, Flex, Tag, Tooltip } from 'antd';
 import type { Document } from 'yaml';
 
 import type { ComposeService, ComposeSource, Domain } from '../../data/types';
@@ -23,6 +23,7 @@ export function ServiceCard({
   fact,
   names,
   onConnectSource,
+  deleteBlocked,
   onDelete,
   onInvalid,
   onOpenDomains,
@@ -42,6 +43,8 @@ export function ServiceCard({
   fact?: ComposeService;
   names: { compose: string; environment: string; project: string };
   onConnectSource(): void;
+  /** Why Delete is unavailable, or null. */
+  deleteBlocked: string | null;
   onDelete(): void;
   onInvalid: SectionProps['onInvalid'];
   onOpenDomains(): void;
@@ -56,7 +59,7 @@ export function ServiceCard({
   return (
     <Card
       extra={
-        <Dropdown menu={{ items: [{ danger: true, key: 'delete', label: 'Delete', onClick: onDelete }] }} trigger={['click']}>
+        <Dropdown menu={{ items: [{ danger: true, disabled: deleteBlocked !== null, key: 'delete', label: deleteBlocked === null ? 'Delete' : <Tooltip title={deleteBlocked}>Delete</Tooltip>, onClick: onDelete }] }} trigger={['click']}>
           <Button aria-label={`More for ${service}`} icon={<EllipsisOutlined />} type="text" />
         </Dropdown>
       }

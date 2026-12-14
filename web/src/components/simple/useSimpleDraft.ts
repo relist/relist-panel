@@ -1,3 +1,4 @@
+import { message } from 'antd';
 import { useCallback, useRef, useState } from 'react';
 import type { Document } from 'yaml';
 
@@ -23,6 +24,14 @@ export function useSimpleDraft(draft: string, setDraft: (next: string) => void) 
 
   const apply = useCallback(
     (edit: Edit): boolean => {
+      try {
+        return applyNow();
+      } catch (err) {
+        message.error(`Simple mode could not make this change: ${err instanceof Error ? err.message : String(err)}`);
+        return false;
+      }
+
+      function applyNow(): boolean {
       const before = latest.current;
       // Simple mode is not shown for text that does not open, so there is nothing to edit.
       if (!openCompose(before).ok) return false;
@@ -35,6 +44,7 @@ export function useSimpleDraft(draft: string, setDraft: (next: string) => void) 
       latest.current = next;
       setDraft(next);
       return true;
+      }
     },
     [setDraft],
   );
