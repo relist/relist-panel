@@ -42,7 +42,7 @@ import {
   theme,
 } from 'antd';
 import type { MenuProps } from 'antd';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import useSWR from 'swr';
@@ -60,6 +60,7 @@ import { ComposeVariablesTab } from '../components/ComposeVariablesTab';
 import { readEditorMode, writeEditorMode, type EditorMode } from '../components/simple/editor-mode';
 import { SimpleEditor, type OpenYamlAt } from '../components/simple/SimpleEditor';
 import { keyLine } from '../data/compose-simple/more';
+import { ownedLines } from '../data/compose-simple/owned-lines';
 import { ComposeVolumesTab } from '../components/ComposeVolumesTab';
 import { DangerModal } from '../components/DangerModal';
 import { needsRole, RoleHint } from '../components/RoleHint';
@@ -176,6 +177,10 @@ export function ComposePage() {
     if (mode === 'simple') yamlEditorRef.current = undefined;
     writeEditorMode(mode);
   };
+  const ownedDecorations = useMemo(
+    () => (canEditFile && editorMode === 'yaml' ? ownedLines(draft) : undefined),
+    [canEditFile, editorMode, draft],
+  );
   const yamlEditorRef = useRef<Parameters<NonNullable<ComponentProps<typeof YamlEditor>['onMount']>>[0] | undefined>(undefined);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -1018,6 +1023,7 @@ export function ComposePage() {
                         <div>
                           <YamlEditor
                             autoHeight={{ max: LAYOUT.editorAutoMaxHeight, min: LAYOUT.editorAutoMinHeight }}
+                            decorations={ownedDecorations}
                             onChange={setDraft}
                             onMount={(editor) => {
                               yamlEditorRef.current = editor;
