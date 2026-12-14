@@ -61,6 +61,12 @@ export function readReach(doc: Document.Parsed, service: string, enabledDomainSe
   if (isSeq(networks.node) && networks.node.items.some((item) => !isScalar(item) || typeof item.value !== 'string')) {
     return readOnly('The networks hold more than names · Edit in YAML');
   }
+  if (isMap(networks.node)) {
+    const entry = networks.node.get(SHARED_NETWORK, true);
+    if (entry !== undefined && !(isScalar(entry) && entry.value === null)) {
+      return readOnly(`${SHARED_NETWORK} has its own settings · Edit in YAML`);
+    }
+  }
   return { kind: 'editable', value: listsShared(networks.node) ? 'others' : 'compose' };
 }
 
