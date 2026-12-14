@@ -74,6 +74,17 @@ describe('SimpleEditor', () => {
     expect(onOpenYaml).toHaveBeenCalledWith({ key: 'command', service: 'web' });
   });
 
+  it('names a deploy that also holds the limits the form shows, and opens its key', async () => {
+    const user = userEvent.setup();
+    const { onOpenYaml } = renderEditor(
+      'services:\n  web:\n    image: nginx\n    deploy:\n      replicas: 2\n      resources:\n        limits:\n          memory: 512m\n',
+    );
+    await user.click(screen.getByText('1 settings only YAML mode shows'));
+    expect(screen.getByText('deploy (other settings)')).toBeTruthy();
+    await user.click(screen.getByText('Open in YAML'));
+    expect(onOpenYaml).toHaveBeenCalledWith({ key: 'deploy', service: 'web' });
+  });
+
   it('tags the Zero-downtime Service', () => {
     renderEditor('services:\n  web:\n    image: nginx\n', { zeroDowntime: [{ enabled: true, reasons: [], service: 'web' }] });
     expect(screen.getByText('Zero-downtime')).toBeTruthy();

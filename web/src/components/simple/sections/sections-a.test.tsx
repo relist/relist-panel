@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '../../../test/dom-setup';
 
-import { render as renderBare, screen, waitFor } from '@testing-library/react';
+import { render as renderBare, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from 'antd';
 import type { ReactElement } from 'react';
@@ -228,6 +228,24 @@ describe('ReachSection', () => {
     render(<ReachSection {...h} doc={open(text)} enabledDomains={[]} names={names} onOpenDomains={vi.fn()} service="web" />);
     expect(screen.getByText('web.shop.production.my-saas.internal')).toBeTruthy();
     await user.click(screen.getByLabelText(/Other Composes/));
+    expect(h.texts.at(-1)).toContain('- relist-network');
+  });
+
+  it('offers three cards, each a radio with its title and one line, that the keyboard moves between', async () => {
+    const user = userEvent.setup();
+    const h = harness(text);
+    render(<ReachSection {...h} doc={open(text)} enabledDomains={[]} names={names} onOpenDomains={vi.fn()} service="web" />);
+    const group = screen.getByRole('radiogroup', { name: 'Who can reach it' });
+    const radios = within(group).getAllByRole('radio');
+    expect(radios).toHaveLength(3);
+    expect(radios[0].closest('label')?.textContent).toBe('Only this ComposeIts other Services reach it by name.');
+    expect(radios[2].closest('label')?.textContent).toBe('The internetThrough a Domain you add in Domains.');
+    // Each card is outlined, the chosen one in the primary color.
+    const card = (radio: HTMLElement) => radio.closest('label') as HTMLElement;
+    expect(card(radios[0]).style.borderStyle).toBe('solid');
+    expect(card(radios[0]).style.borderColor).not.toBe(card(radios[1]).style.borderColor);
+    radios[0].focus();
+    await user.keyboard('{ArrowDown}');
     expect(h.texts.at(-1)).toContain('- relist-network');
   });
 

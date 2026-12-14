@@ -22,6 +22,14 @@ describe('AddServiceModal', () => {
     expect((screen.getByRole('button', { name: 'Add Web' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('says what it adds before a name is typed', async () => {
+    const user = userEvent.setup();
+    renderModal();
+    expect(screen.getByText('Adds a Service to docker-compose.yml')).toBeTruthy();
+    await user.click(screen.getByText('Yes, in a named volume'));
+    expect(screen.getByText('Adds a Service and its volume to docker-compose.yml')).toBeTruthy();
+  });
+
   it('rejects a name already in the file', async () => {
     const user = userEvent.setup();
     renderModal();

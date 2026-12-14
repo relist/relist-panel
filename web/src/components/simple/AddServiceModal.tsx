@@ -75,12 +75,7 @@ function AddServiceForm({
 
   return (
     <Form layout="vertical" onFinish={submit}>
-      <Form.Item
-        help={nameError ?? undefined}
-        label="Name"
-        required
-        validateStatus={nameError ? 'error' : undefined}
-      >
+      <Form.Item help={nameError ?? undefined} label="Name" required validateStatus={nameError ? 'error' : undefined}>
         <Input autoFocus onChange={(event) => setName(event.target.value)} placeholder="cache" value={name} />
       </Form.Item>
       <Form.Item label="What does it run">
@@ -142,7 +137,7 @@ function AddServiceForm({
         </Form.Item>
       )}
       <Flex align="center" gap={8} justify="space-between">
-        <span style={{ opacity: 0.65 }}>{`Adds ${name === '' ? 'the Service' : name}${keeps ? ' and its volume' : ''} to docker-compose.yml`}</span>
+        <span style={{ opacity: 0.65 }}>{`Adds ${name === '' ? 'a Service' : name}${keeps ? ' and its volume' : ''} to docker-compose.yml`}</span>
         <Space>
           <Button onClick={onCancel}>Cancel</Button>
           <Button disabled={!ready} htmlType="submit" type="primary">
