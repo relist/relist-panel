@@ -5,7 +5,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Compose, Environment, Project } from '../../data/types';
+import type { Compose, ComposeSource, Environment, Project } from '../../data/types';
 import { SimpleEditor, type SimpleEditorProps } from './SimpleEditor';
 
 const panel = vi.hoisted(() => ({ loadDomains: vi.fn(), loadEffectiveVariables: vi.fn() }));
@@ -69,5 +69,15 @@ describe('SimpleEditor', () => {
   it('tags the Zero-downtime Service', () => {
     renderEditor('services:\n  web:\n    image: nginx\n', { zeroDowntime: [{ enabled: true, reasons: [], service: 'web' }] });
     expect(screen.getByText('Zero-downtime')).toBeTruthy();
+  });
+
+  it('shows the picked Service own folder, not the last typing', async () => {
+    const user = userEvent.setup();
+    const source = { repoUrl: 'https://github.com/acme/shop.git', sparsePaths: [] } as unknown as ComposeSource;
+    renderEditor('services:\n  a:\n    build: ./src/a\n  b:\n    build: ./src/b\n', { source });
+    await user.click(screen.getByRole('textbox'));
+    await user.paste('../bad');
+    await user.click(screen.getByText('b'));
+    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('b');
   });
 });

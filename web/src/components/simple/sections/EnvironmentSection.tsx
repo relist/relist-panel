@@ -1,4 +1,4 @@
-import { Flex, Table, Typography } from 'antd';
+import { Button, Flex, Table, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 
 import { usePanel } from '../../../data/store';
@@ -55,9 +55,11 @@ export function EnvironmentSection({
         rowKey="key"
         size="small"
       />
-      <Flex gap={8}>
+      <Flex align="center" gap={8}>
         <Typography.Text type="secondary">Shows the saved file.</Typography.Text>
-        <Typography.Link onClick={onOpenVariables}>Edit in Variables</Typography.Link>
+        <Button onClick={onOpenVariables} size="small" type="link">
+          Edit in Variables
+        </Button>
       </Flex>
     </SectionBlock>
   );

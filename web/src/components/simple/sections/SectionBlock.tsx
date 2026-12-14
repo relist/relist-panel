@@ -1,4 +1,4 @@
-import { Flex, Typography } from 'antd';
+import { Button, Flex, Typography } from 'antd';
 import type { ReactNode } from 'react';
 
 import type { OpenYamlAt } from '../SimpleEditor';
@@ -20,7 +20,9 @@ export function ReadOnlyNote({ at, onOpenYaml, reason }: { at: OpenYamlAt; onOpe
   return (
     <Flex gap={8} wrap>
       <Typography.Text type="secondary">{text}</Typography.Text>
-      <Typography.Link onClick={() => onOpenYaml(at)}>Edit in YAML</Typography.Link>
+      <Button onClick={() => onOpenYaml(at)} size="small" type="link">
+        Edit in YAML
+      </Button>
     </Flex>
   );
 }

@@ -14,6 +14,7 @@ export function ServiceCard({
   apply,
   composeId,
   doc,
+  domainsLoading,
   enabledDomains,
   fact,
   names,
@@ -29,6 +30,8 @@ export function ServiceCard({
   apply: SectionProps['apply'];
   composeId: number;
   doc: Document.Parsed;
+  /** True until this Compose's Domains have loaded. */
+  domainsLoading: boolean;
   /** This Service's enabled Domains. */
   enabledDomains: Domain[];
   fact?: ComposeService;
@@ -56,7 +59,7 @@ export function ServiceCard({
     >
       <Flex gap={16} vertical>
         <RunsSection {...base} onConnectSource={onConnectSource} source={source} />
-        <ReachSection {...base} enabledDomains={enabledDomains} names={names} onOpenDomains={onOpenDomains} />
+        <ReachSection {...base} domainsLoading={domainsLoading} enabledDomains={enabledDomains} names={names} onOpenDomains={onOpenDomains} />
         <EnvironmentSection composeId={composeId} onOpenVariables={onOpenVariables} service={service} />
         <StorageSection {...base} />
         <MoreSection doc={doc} onOpenYaml={onOpenYaml} service={service} />

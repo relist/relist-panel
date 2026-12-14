@@ -4,7 +4,8 @@ import '../../../test/dom-setup';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { parseDocument, type Document } from 'yaml';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Modal } from 'antd';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { applyEdit, openCompose } from '../../../data/compose-simple/document';
 import type { Domain, EffectiveVariable } from '../../../data/types';
@@ -27,13 +28,21 @@ function open(text: string): Document.Parsed {
 }
 
 /** An `apply` that records the text each edit produces. */
-function harness(text: string) {
+function harness(text: string, written = true) {
   const texts: string[] = [];
   const apply = vi.fn((edit: (doc: Document.Parsed) => void) => {
-    texts.push(applyEdit(text, edit));
+    // A held edit (tidy notice) never runs here.
+    if (written) texts.push(applyEdit(text, edit));
+    return written;
   });
   return { apply, onInvalid: vi.fn(), onOpenYaml: vi.fn(), texts };
 }
+
+// A closed confirm lingers in jsdom (its leave animation never ends); drop it.
+afterEach(() => {
+  Modal.destroyAll();
+  document.querySelectorAll('.ant-modal-root, .ant-modal-confirm').forEach((node) => node.remove());
+});
 
 beforeEach(() => {
   panel.loadEffectiveVariables.mockReset().mockResolvedValue([]);
@@ -85,12 +94,22 @@ describe('RunsSection', () => {
     expect(screen.getByText("This folder isn't checked out")).toBeTruthy();
   });
 
+  it('follows the folder when the file changes under it', () => {
+    const h = harness(build);
+    const view = render(<RunsSection {...h} doc={open(build)} onConnectSource={vi.fn()} service="web" source={source} />);
+    const other = 'services:\n  web:\n    build: ./src/api\n';
+    view.rerender(<RunsSection {...h} doc={open(other)} onConnectSource={vi.fn()} service="web" source={source} />);
+    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('api');
+    view.rerender(<RunsSection {...h} doc={open(build)} onConnectSource={vi.fn()} service="web" source={source} />);
+    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('');
+  });
+
   it('shows a read-only reason with a way to YAML', async () => {
     const user = userEvent.setup();
     const text = 'services:\n  web:\n    image: a\n    build: ./src\n';
     const h = harness(text);
     render(<RunsSection {...h} doc={open(text)} onConnectSource={vi.fn()} service="web" source={source} />);
-    await user.click(screen.getByText('Edit in YAML'));
+    await user.click(screen.getByRole('button', { name: 'Edit in YAML' }));
     expect(h.onOpenYaml).toHaveBeenCalledWith({ key: 'build', service: 'web' });
     expect(screen.queryByRole('textbox')).toBeNull();
   });
@@ -115,7 +134,7 @@ describe('ReachSection', () => {
     expect(screen.getByLabelText(/Other Composes/).hasAttribute('disabled')).toBe(true);
     expect(screen.getAllByText('Joins relist-network through its Domain')).toHaveLength(2);
     expect(screen.getByText('shop.example.com → 8080')).toBeTruthy();
-    expect(screen.getByText('Manage in Domains')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Manage in Domains' })).toBeTruthy();
   });
 
   it('opens Domains instead of writing when there is none', async () => {
@@ -126,6 +145,11 @@ describe('ReachSection', () => {
     await user.click(screen.getByLabelText(/The internet/));
     expect(onOpenDomains).toHaveBeenCalled();
     expect(h.apply).not.toHaveBeenCalled();
+  });
+
+  it('offers nothing to change while the Domains are loading', () => {
+    render(<ReachSection {...harness(text)} doc={open(text)} domainsLoading enabledDomains={[]} names={names} onOpenDomains={vi.fn()} service="web" />);
+    for (const radio of screen.getAllByRole('radio')) expect(radio.hasAttribute('disabled')).toBe(true);
   });
 
   it('says why there is no alias and still works', async () => {
@@ -157,7 +181,7 @@ describe('EnvironmentSection', () => {
     expect(screen.getByText('Shared')).toBeTruthy();
     expect(screen.getAllByText('Environment')).toHaveLength(2);
     expect(panel.loadEffectiveVariables).toHaveBeenCalledWith(7, 'web');
-    await user.click(screen.getByText('Edit in Variables'));
+    await user.click(screen.getByRole('button', { name: 'Edit in Variables' }));
     expect(onOpenVariables).toHaveBeenCalled();
   });
 });
@@ -185,8 +209,49 @@ describe('StorageSection', () => {
     expect(h.apply).not.toHaveBeenCalled();
     await user.click(screen.getAllByRole('textbox')[1]);
     await user.paste('/data');
+    expect(h.apply).not.toHaveBeenCalled();
+    await user.tab();
     expect(h.texts.at(-1)).toContain('- data:/data');
     expect(h.texts.at(-1)).toContain('volumes:\n  data:');
+  });
+
+  const renamed = 'services:\n  web:\n    volumes:\n      - data:/data\nvolumes:\n  data:\n';
+
+  it('commits a rename on blur, not per keystroke, and then offers to drop the old volume', async () => {
+    const user = userEvent.setup();
+    const h = harness(renamed);
+    render(<StorageSection {...h} doc={open(renamed)} service="web" />);
+    const source = screen.getAllByRole('textbox')[0];
+    await user.clear(source);
+    await user.type(source, 'cache');
+    expect(h.apply).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Also remove the volume/)).toBeNull();
+    await user.tab();
+    expect(h.apply).toHaveBeenCalledTimes(1);
+    expect(h.texts.at(-1)).toContain('- cache:/data');
+    expect((await screen.findAllByText('Also remove the volume data from the file?')).length).toBeGreaterThan(0);
+  });
+
+  it('keeps typed spaces and writes them on blur', async () => {
+    const user = userEvent.setup();
+    const text = 'services:\n  web:\n    volumes:\n      - /srv/a:/data\n';
+    const h = harness(text);
+    render(<StorageSection {...h} doc={open(text)} service="web" />);
+    const source = screen.getAllByRole('textbox')[0];
+    await user.clear(source);
+    await user.type(source, '/srv/my data');
+    expect((source as HTMLInputElement).value).toBe('/srv/my data');
+    await user.tab();
+    expect(h.texts.at(-1)).toContain('/srv/my data:/data');
+  });
+
+  it('asks nothing when the removal is held behind the tidy notice', async () => {
+    const user = userEvent.setup();
+    const h = harness(renamed, false);
+    render(<StorageSection {...h} doc={open(renamed)} service="web" />);
+    await user.click(screen.getByRole('button', { name: 'Remove storage' }));
+    expect(h.apply).toHaveBeenCalled();
+    expect(screen.queryByText(/Also remove the volume/)).toBeNull();
   });
 
   it('offers to remove the volume when the last mount goes', async () => {

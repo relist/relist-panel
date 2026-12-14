@@ -1,5 +1,5 @@
 import { Button, Flex, Input, Modal, Select, Typography } from 'antd';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   addMount,
@@ -42,6 +42,10 @@ function toMount(row: RowDraft, keep: Writable | null): Writable {
     : { kind: 'host', mode, source: row.source.trim(), target: row.target.trim() };
 }
 
+/**
+ * The fields keep what is typed, and write it on blur or Enter, so a rename
+ * is one edit, not one per keystroke. `onChange` says whether it was written.
+ */
 function MountRow({
   mount,
   onChange,
@@ -49,36 +53,55 @@ function MountRow({
   onRemove,
 }: {
   mount: Writable | null;
-  onChange(row: RowDraft): void;
+  onChange(row: RowDraft): boolean;
   onInvalid(invalid: boolean): void;
   onRemove(): void;
 }) {
-  // What the fields hold while it is not (yet) a writable row.
+  // What the fields hold while it is not (yet) written.
   const [pending, setPending] = useState<RowDraft | null>(mount === null ? { kind: 'named', source: '', target: '' } : null);
   const row = pending ?? (mount ? rowOf(mount) : { kind: 'named' as const, source: '', target: '' });
   const error = problem(row);
 
-  const change = (patch: Partial<RowDraft>) => {
-    const next = { ...row, ...patch };
-    if (patch.kind && patch.kind !== row.kind) {
-      // The kind is read back from the source text, so the source follows it.
-      next.source = patch.kind === 'host' ? (next.source === '' ? '' : `./${next.source}`) : next.source.replace(/^[./~]+/, '');
+  // Leaving the row drops its flag with it.
+  const invalidRef = useRef(onInvalid);
+  invalidRef.current = onInvalid;
+  useEffect(() => () => invalidRef.current(false), []);
+
+  const commit = (next: RowDraft) => {
+    if (!complete(next)) {
+      setPending(next);
+      onInvalid(true);
+      return;
     }
-    if (complete(next)) {
+    if (onChange(next)) {
       setPending(null);
       onInvalid(false);
-      onChange(next);
     } else {
       setPending(next);
       onInvalid(true);
     }
   };
 
+  const type = (patch: Partial<RowDraft>) => {
+    setPending({ ...row, ...patch });
+    onInvalid(true);
+  };
+
+  const changeKind = (kind: RowDraft['kind']) => {
+    // The kind is read back from the source text, so the source follows it.
+    const source = kind === 'host' ? (row.source === '' ? '' : `./${row.source}`) : row.source.replace(/^[./~]+/, '');
+    commit({ ...row, kind, source });
+  };
+
+  const settle = () => {
+    if (pending !== null) commit(pending);
+  };
+
   return (
     <Flex gap={8} vertical>
       <Flex gap={8}>
         <Select
-          onChange={(kind) => change({ kind })}
+          onChange={changeKind}
           options={[
             { label: 'Named volume', value: 'named' },
             { label: 'Host folder', value: 'host' },
@@ -86,14 +109,29 @@ function MountRow({
           style={{ width: 150 }}
           value={row.kind}
         />
-        <Input aria-label="Source" onChange={(event) => change({ source: event.target.value })} placeholder={row.kind === 'named' ? 'data' : '/srv/data'} status={error ? 'error' : undefined} value={row.source} />
-        <Input aria-label="Target" onChange={(event) => change({ target: event.target.value })} placeholder="/data" value={row.target} />
+        <Input
+          aria-label="Source"
+          onBlur={settle}
+          onChange={(event) => type({ source: event.target.value })}
+          onPressEnter={settle}
+          placeholder={row.kind === 'named' ? 'data' : '/srv/data'}
+          status={error ? 'error' : undefined}
+          value={row.source}
+        />
+        <Input
+          aria-label="Target"
+          onBlur={settle}
+          onChange={(event) => type({ target: event.target.value })}
+          onPressEnter={settle}
+          placeholder="/data"
+          value={row.target}
+        />
         <Button aria-label="Remove storage" onClick={onRemove}>
           Remove
         </Button>
       </Flex>
       {error && <Typography.Text type="danger">{error}</Typography.Text>}
-      {row.kind === 'host' && complete(row) && mayNeedApproval(row.source) && (
+      {row.kind === 'host' && complete(row) && mayNeedApproval(row.source.trim()) && (
         <Typography.Text type="secondary">may need an Approval: checked when you save</Typography.Text>
       )}
     </Flex>
@@ -128,10 +166,11 @@ export function StorageSection({ apply, doc, onInvalid, onOpenYaml, service }: S
   // The edit's answer is known only once it ran; a tidy notice holds it back.
   const run = (edit: (d: Parameters<Edit>[0]) => { lastUseOf: string | null }) => {
     let result: { lastUseOf: string | null } | undefined;
-    apply((d) => {
+    const written = apply((d) => {
       result = edit(d);
     });
-    if (result) alsoRemove(result.lastUseOf);
+    if (written && result) alsoRemove(result.lastUseOf);
+    return written;
   };
 
   return (
@@ -172,8 +211,9 @@ export function StorageSection({ apply, doc, onInvalid, onOpenYaml, service }: S
           key={`${generation}:${rows.length}`}
           mount={null}
           onChange={(row) => {
-            apply((d) => addMount(d, service, toMount(row, null)));
-            setAdding(false);
+            const written = apply((d) => addMount(d, service, toMount(row, null)));
+            if (written) setAdding(false);
+            return written;
           }}
           onInvalid={(invalid) => onInvalid('storage-new', invalid)}
           onRemove={() => {

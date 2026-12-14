@@ -1,5 +1,5 @@
 import { Alert, Button, Form, Input, Radio, Space } from 'antd';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { folderCheckedOut, folderToContext, parseFolderInput } from '../../../data/compose-simple/folder';
 import { readRuns, writeRuns } from '../../../data/compose-simple/runs';
@@ -29,6 +29,21 @@ export function RunsSection({
   const folderNow = runs.kind === 'editable' && runs.value.kind === 'build' ? runs.value.folder : '';
   const [text, setText] = useState(folderNow);
   const [error, setError] = useState<string | null>(null);
+
+  // A change under the input (Discard, another edit) wins over what it holds,
+  // unless the input holds a bad value waiting to be fixed.
+  const seenFolder = useRef(folderNow);
+  useEffect(() => {
+    if (seenFolder.current === folderNow) return;
+    seenFolder.current = folderNow;
+    const held = parseFolderInput(text);
+    if (error === null && (!held.ok || held.folder !== folderNow)) setText(folderNow);
+  }, [error, folderNow, text]);
+
+  // Leaving the Service drops a pending bad value with it.
+  const invalidRef = useRef(onInvalid);
+  invalidRef.current = onInvalid;
+  useEffect(() => () => invalidRef.current('folder', false), []);
 
   if (runs.kind === 'readOnly') {
     const key = serviceMap(doc, service)?.has('build') ? 'build' : 'image';

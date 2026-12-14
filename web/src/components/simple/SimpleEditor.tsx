@@ -18,7 +18,7 @@ import type {
 import { ServiceCard } from './ServiceCard';
 import { ServiceList } from './ServiceList';
 import { TidyModal } from './TidyModal';
-import { useSimpleDraft, type Edit } from './useSimpleDraft';
+import { useSimpleDraft, type Apply } from './useSimpleDraft';
 
 export type OpenYamlAt = { service: string; key?: string };
 
@@ -44,7 +44,7 @@ export type SimpleEditorProps = {
 export type SectionProps = {
   doc: Document.Parsed;
   service: string;
-  apply(edit: Edit): void;
+  apply: Apply;
   onOpenYaml(at: OpenYamlAt): void;
   /** A field holding input that is not applied (bad folder, empty port). */
   onInvalid(field: string, invalid: boolean): void;
@@ -108,6 +108,7 @@ export function SimpleEditor({
 
   const names = serviceNames(opened.doc);
   const selected = picked !== undefined && names.includes(picked) ? picked : names[0];
+  const domainsLoading = domains?.composeId !== composeId;
   const enabledDomains = (domains?.composeId === composeId ? domains.payload?.domains : undefined)?.filter((domain) => domain.enabled) ?? [];
 
   return (
@@ -124,9 +125,11 @@ export function SimpleEditor({
       <div style={{ flex: 1, minWidth: 0 }}>
         {selected !== undefined && (
           <ServiceCard
+            key={selected}
             apply={apply}
             composeId={composeId}
             doc={opened.doc}
+            domainsLoading={domainsLoading}
             enabledDomains={enabledDomains.filter((domain) => domain.service === selected)}
             fact={services.find((fact) => fact.name === selected)}
             names={{ compose: compose.name, environment: environment.name, project: project.name }}

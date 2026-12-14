@@ -5,6 +5,9 @@ import { applyEdit, openCompose, tidyPreview } from '../../data/compose-simple/d
 
 export type Edit = (doc: Document.Parsed) => void;
 
+/** True when the edit was written now; false when held behind the tidy notice or not applied. */
+export type Apply = (edit: Edit) => boolean;
+
 export type Tidy = { before: string; after: string; lines: number };
 
 /**
@@ -19,18 +22,19 @@ export function useSimpleDraft(draft: string, setDraft: (next: string) => void) 
   const [tidy, setTidy] = useState<Tidy | null>(null);
 
   const apply = useCallback(
-    (edit: Edit) => {
+    (edit: Edit): boolean => {
       const before = latest.current;
       // Simple mode is not shown for text that does not open, so there is nothing to edit.
-      if (!openCompose(before).ok) return;
+      if (!openCompose(before).ok) return false;
       const preview = tidyPreview(before);
       if (preview) {
         setTidy({ after: applyEdit(preview.tidied, edit), before, lines: preview.lines });
-        return;
+        return false;
       }
       const next = applyEdit(before, edit);
       latest.current = next;
       setDraft(next);
+      return true;
     },
     [setDraft],
   );

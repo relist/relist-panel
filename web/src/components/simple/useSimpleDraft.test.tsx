@@ -31,6 +31,26 @@ describe('useSimpleDraft', () => {
     expect(result.current.tidy?.after).toContain('image: caddy');
   });
 
+  it('says whether the edit was written now', () => {
+    const setDraft = vi.fn();
+    const clean = renderHook(() => useSimpleDraft(FOUR_SPACE, setDraft));
+    let written: boolean | undefined;
+    act(() => {
+      written = clean.result.current.apply((doc) => doc.setIn(['services', 'web', 'image'], 'caddy'));
+    });
+    expect(written).toBe(true);
+    const held = renderHook(() => useSimpleDraft(UNTIDY, setDraft));
+    act(() => {
+      written = held.result.current.apply((doc) => doc.setIn(['services', 'a', 'image'], 'caddy'));
+    });
+    expect(written).toBe(false);
+    const closed = renderHook(() => useSimpleDraft('services: [', setDraft));
+    act(() => {
+      written = closed.result.current.apply((doc) => doc.setIn(['a'], 1));
+    });
+    expect(written).toBe(false);
+  });
+
   it('writes the tidied text with the edit once on confirm', () => {
     const setDraft = vi.fn();
     const { result } = renderHook(() => useSimpleDraft(UNTIDY, setDraft));
