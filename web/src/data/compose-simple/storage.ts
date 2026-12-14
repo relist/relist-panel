@@ -1,4 +1,4 @@
-import { isAlias, isMap, isScalar, isSeq, YAMLMap, type Document, type YAMLSeq } from 'yaml';
+import { isAlias, isMap, isScalar, isSeq, YAMLMap, type Document, type Scalar, type YAMLSeq } from 'yaml';
 
 import { bareNull, ownedValue, serviceMap, type Section } from './document';
 
@@ -123,10 +123,18 @@ function namedInUse(doc: Document.Parsed): { used: Set<string>; unknown: boolean
       if (isAlias(item)) {
         unknown = true;
       } else if (isMap(item)) {
-        const type = item.get('type');
-        const source = item.get('source');
-        if ((type === undefined || type === 'volume') && typeof source === 'string') {
-          used.add(source);
+        const type = item.get('type', true);
+        const source = item.get('source', true);
+        const plain = (node: unknown) => isScalar(node) && typeof node.value === 'string';
+        const merged = item.items.some((entry) => isScalar(entry.key) && entry.key.value === '<<');
+        if (
+          merged ||
+          (type !== undefined && (!plain(type) || (type as Scalar<string>).value.includes('${'))) ||
+          (source !== undefined && !plain(source))
+        ) {
+          unknown = true;
+        } else if ((type === undefined || (type as Scalar<string>).value === 'volume') && source !== undefined) {
+          used.add((source as Scalar<string>).value);
         }
       } else {
         const mount = parseItem(item);

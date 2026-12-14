@@ -202,6 +202,16 @@ describe('lastUseOf counts every use', () => {
     expect(removeFirst(text)).toBeNull();
   });
 
+  it.each([
+    ['an aliased source', 'x: &c cache\n', '      - type: volume\n        source: *c\n        target: /c\n'],
+    ['an aliased type', 'x: &t volume\n', '      - type: *t\n        source: cache\n        target: /c\n'],
+    ['a merged row', 'x: &r\n  source: cache\n  target: /c\n', '      - <<: *r\n'],
+    ['an interpolated type', '', '      - type: ${KIND}\n        source: cache\n        target: /c\n'],
+  ])('treats %s as still in use', (_name, head, row) => {
+    const text = `${head}${WEB}  api:\n    image: x\n    volumes:\n${row}${TAIL}`;
+    expect(removeFirst(text)).toBeNull();
+  });
+
   it('treats an aliased row as still in use', () => {
     const text = `x: &r cache:/c\n${WEB}  api:\n    image: x\n    volumes:\n      - *r\n${TAIL}`;
     expect(removeFirst(text)).toBeNull();
