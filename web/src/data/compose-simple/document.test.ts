@@ -156,6 +156,25 @@ describe('openCompose', () => {
     expect(openCompose(t)).toEqual({ ok: false, message: 'The file must be a map with a services key', line: 1 });
   });
 
+  it('refuses an alias that comes before its anchor, naming its line, instead of throwing', () => {
+    const text = 'services:\n  api:\n    image: x\n    networks: *nets\nx-nets: &nets\n  - relist-network\n';
+    expect(openCompose(text)).toEqual({ ok: false, message: 'The alias *nets comes before its anchor &nets', line: 4 });
+    expect(tidyPreview(text)).toBeNull();
+  });
+
+  it('refuses a file with more than one document, naming the line of the second', () => {
+    expect(openCompose('a: 1\n---\nb: 2\n')).toMatchObject({ ok: false, line: 2 });
+    expect(openCompose('services:\n  web:\n    image: x\n---\nb: 2\n')).toMatchObject({ ok: false, line: 4 });
+  });
+
+  it('opens a document marker with a comment, and tidies only its spacing', () => {
+    expect(openCompose('--- # c\n').ok).toBe(true);
+    const tidy = tidyPreview('--- # c\n');
+    // The comment stays; it moves under the marker, and the tidied file then round-trips.
+    expect(tidy).toEqual({ lines: 1, tidied: '---\n # c\n' });
+    expect(tidyPreview(tidy!.tidied)).toBeNull();
+  });
+
   it('applyEdit throws when the text does not open', () => {
     expect(() => applyEdit('services:\n  - web\n', () => {})).toThrow();
   });

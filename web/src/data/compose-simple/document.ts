@@ -1,4 +1,4 @@
-import { Document, isAlias, isMap, isScalar, parseDocument, Scalar, visit, type YAMLMap } from 'yaml';
+import { Document, isAlias, isMap, isScalar, parseDocument, Scalar, visit, type Alias, type YAMLMap } from 'yaml';
 
 import { lineDiff } from './diff';
 
@@ -117,12 +117,36 @@ export function openCompose(text: string): Opened {
     const line = offset === undefined ? null : text.slice(0, offset).split('\n').length;
     return { ok: false, message: SERVICES_MAP_MESSAGE, line };
   }
+  const unresolved = unresolvedAlias(doc);
+  if (unresolved) {
+    const offset = unresolved.range?.[0];
+    return {
+      ok: false,
+      message: `The alias *${unresolved.source} comes before its anchor &${unresolved.source}`,
+      line: offset === undefined ? null : text.slice(0, offset).split('\n').length,
+    };
+  }
   const format = detectFormat(text);
   const changed = tidyChangedValueLine(text, writeCompose(doc, format));
   if (changed !== undefined) {
     return { ok: false, message: TIDY_CHANGES_VALUE_MESSAGE, line: changed };
   }
   return { ok: true, doc, format };
+}
+
+/** The first alias with no anchor before it. The parser accepts one; writing the file would throw. */
+function unresolvedAlias(doc: Document.Parsed): Alias | undefined {
+  let found: Alias | undefined;
+  visit(doc, {
+    Alias(_key, node) {
+      if (node.resolve(doc) === undefined) {
+        found = node;
+        return visit.BREAK;
+      }
+      return undefined;
+    },
+  });
+  return found;
 }
 
 function scalarsOf(doc: Document): Scalar[] {
