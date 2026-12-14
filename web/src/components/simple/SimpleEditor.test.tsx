@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Compose, Environment, Project } from '../../data/types';
 import { SimpleEditor, type SimpleEditorProps } from './SimpleEditor';
 
-const panel = vi.hoisted(() => ({ loadDomains: vi.fn() }));
+const panel = vi.hoisted(() => ({ loadDomains: vi.fn(), loadEffectiveVariables: vi.fn() }));
 vi.mock('../../data/store', () => ({ usePanel: () => panel }));
 vi.mock('../DiffViewer', () => ({ DiffViewer: () => null }));
 
@@ -20,12 +20,12 @@ function renderEditor(draft: string, props: Partial<SimpleEditorProps> = {}) {
     <SimpleEditor
       compose={compose}
       draft={draft}
-      environment={{ id: 2 } as Environment}
+      environment={{ id: 2, name: 'production' } as Environment}
       onConnectSource={vi.fn()}
       onOpenDomains={vi.fn()}
       onOpenVariables={vi.fn()}
       onOpenYaml={onOpenYaml}
-      project={{ id: 1 } as Project}
+      project={{ id: 1, name: 'my-saas' } as Project}
       services={[]}
       setDraft={vi.fn()}
       source={null}
@@ -37,6 +37,7 @@ function renderEditor(draft: string, props: Partial<SimpleEditorProps> = {}) {
 
 beforeEach(() => {
   panel.loadDomains.mockReset().mockResolvedValue({ domains: [], services: [] });
+  panel.loadEffectiveVariables.mockReset().mockResolvedValue([]);
 });
 
 describe('SimpleEditor', () => {

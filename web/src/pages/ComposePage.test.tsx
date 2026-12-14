@@ -426,6 +426,7 @@ describe('Editor mode', () => {
 
   it('lets an admin switch between Simple and YAML, remembering the choice', async () => {
     vi.spyOn(api, 'getSource').mockResolvedValue(null);
+    vi.spyOn(api, 'effectiveVariables').mockResolvedValue([]);
     const user = userEvent.setup();
     renderPage();
     const simple = await screen.findByRole('radio', { name: 'Simple' });

@@ -166,9 +166,12 @@ export function ComposePage() {
 
   const [draft, setDraft] = useState(compose?.yamlContent ?? '');
   // A non-admin never sees Simple: the file is read-only for them.
+  const yamlTargetRef = useRef<OpenYamlAt | undefined>(undefined);
   const [editorMode, setEditorModeState] = useState<EditorMode>(() => (canEditFile ? readEditorMode() : 'yaml'));
   const setEditorMode = (mode: EditorMode) => {
     setEditorModeState(mode);
+    // A pending Open-in-YAML target belongs to onOpenYaml alone; any other switch drops it.
+    yamlTargetRef.current = undefined;
     // Leaving YAML unmounts its editor; the ref must not outlive it.
     if (mode === 'simple') yamlEditorRef.current = undefined;
     writeEditorMode(mode);
@@ -382,7 +385,6 @@ export function ComposePage() {
   // moves its cursor to the target's line, then forgets the target.
   const draftRef = useRef(draft);
   draftRef.current = draft;
-  const yamlTargetRef = useRef<OpenYamlAt | undefined>(undefined);
   const revealTarget = useCallback(() => {
     const at = yamlTargetRef.current;
     const editor = yamlEditorRef.current;
@@ -1001,8 +1003,8 @@ export function ComposePage() {
                         onOpenDomains={() => navigate(paths.compose(project.id, environment.id, compose.id, 'domains'))}
                         onOpenVariables={() => navigate(paths.compose(project.id, environment.id, compose.id, 'variables'))}
                         onOpenYaml={(at) => {
-                          yamlTargetRef.current = at;
                           setEditorMode('yaml');
+                          yamlTargetRef.current = at;
                         }}
                         policy={policy.data}
                         project={project}

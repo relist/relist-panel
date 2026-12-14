@@ -36,6 +36,8 @@ export type SimpleEditorProps = {
   onOpenYaml(at?: OpenYamlAt): void;
   onOpenDomains(service: string): void;
   onOpenVariables(): void;
+  /** Told when a field holds input that is not applied, and when it stops. */
+  onInvalid?(field: string, invalid: boolean): void;
 };
 
 /** Every section component takes these. */
@@ -48,10 +50,26 @@ export type SectionProps = {
   onInvalid(field: string, invalid: boolean): void;
 };
 
+const noInvalid = () => {};
+
 /** The form over docker-compose.yml: the file's Services on the left, the selected one's Card beside them. */
-export function SimpleEditor({ compose, draft, onOpenYaml, services, setDraft, zeroDowntime }: SimpleEditorProps) {
+export function SimpleEditor({
+  compose,
+  draft,
+  environment,
+  onConnectSource,
+  onInvalid,
+  onOpenDomains,
+  onOpenVariables,
+  onOpenYaml,
+  project,
+  services,
+  setDraft,
+  source,
+  zeroDowntime,
+}: SimpleEditorProps) {
   const opened = useMemo(() => openCompose(draft), [draft]);
-  const { cancelTidy, confirmTidy, tidy } = useSimpleDraft(draft, setDraft);
+  const { apply, cancelTidy, confirmTidy, tidy } = useSimpleDraft(draft, setDraft);
   const [picked, setPicked] = useState<string>();
   const { loadDomains } = usePanel();
   const [domains, setDomains] = useState<{ composeId: number; payload?: ComposeDomains }>();
@@ -90,9 +108,7 @@ export function SimpleEditor({ compose, draft, onOpenYaml, services, setDraft, z
 
   const names = serviceNames(opened.doc);
   const selected = picked !== undefined && names.includes(picked) ? picked : names[0];
-  const enabledDomains = new Set(
-    domains?.composeId === composeId ? domains.payload?.domains.filter((domain) => domain.enabled).map((domain) => domain.service) : [],
-  );
+  const enabledDomains = (domains?.composeId === composeId ? domains.payload?.domains : undefined)?.filter((domain) => domain.enabled) ?? [];
 
   return (
     <Flex gap={16} style={{ padding: 16 }}>
@@ -108,11 +124,19 @@ export function SimpleEditor({ compose, draft, onOpenYaml, services, setDraft, z
       <div style={{ flex: 1, minWidth: 0 }}>
         {selected !== undefined && (
           <ServiceCard
+            apply={apply}
+            composeId={composeId}
             doc={opened.doc}
+            enabledDomains={enabledDomains.filter((domain) => domain.service === selected)}
             fact={services.find((fact) => fact.name === selected)}
-            hasDomain={enabledDomains.has(selected)}
+            names={{ compose: compose.name, environment: environment.name, project: project.name }}
+            onConnectSource={onConnectSource}
+            onInvalid={onInvalid ?? noInvalid}
+            onOpenDomains={() => onOpenDomains(selected)}
+            onOpenVariables={onOpenVariables}
             onOpenYaml={onOpenYaml}
             service={selected}
+            source={source}
             zeroDowntime={zeroDowntime?.find((entry) => entry.service === selected)?.enabled ?? false}
           />
         )}

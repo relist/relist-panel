@@ -1,26 +1,49 @@
 import { Card, Flex, Tag } from 'antd';
 import type { Document } from 'yaml';
 
-import type { ComposeService } from '../../data/types';
+import type { ComposeService, ComposeSource, Domain } from '../../data/types';
+import { EnvironmentSection } from './sections/EnvironmentSection';
 import { MoreSection } from './sections/MoreSection';
-import type { OpenYamlAt } from './SimpleEditor';
+import { ReachSection } from './sections/ReachSection';
+import { RunsSection } from './sections/RunsSection';
+import { StorageSection } from './sections/StorageSection';
+import type { OpenYamlAt, SectionProps } from './SimpleEditor';
 
 /** One Service's form: its name and facts in the title, then its sections. */
 export function ServiceCard({
+  apply,
+  composeId,
   doc,
+  enabledDomains,
   fact,
+  names,
+  onConnectSource,
+  onInvalid,
+  onOpenDomains,
+  onOpenVariables,
   onOpenYaml,
   service,
+  source,
   zeroDowntime,
 }: {
+  apply: SectionProps['apply'];
+  composeId: number;
   doc: Document.Parsed;
+  /** This Service's enabled Domains. */
+  enabledDomains: Domain[];
   fact?: ComposeService;
-  /** True when an enabled Domain points here; the sections that need it arrive with Reach. */
-  hasDomain: boolean;
+  names: { compose: string; environment: string; project: string };
+  onConnectSource(): void;
+  onInvalid: SectionProps['onInvalid'];
+  onOpenDomains(): void;
+  onOpenVariables(): void;
   onOpenYaml(at: OpenYamlAt): void;
   service: string;
+  source: ComposeSource | null;
   zeroDowntime: boolean;
 }) {
+  // Each section takes what it needs from the same base.
+  const base = { apply, doc, onInvalid, onOpenYaml, service };
   return (
     <Card
       title={
@@ -32,6 +55,10 @@ export function ServiceCard({
       }
     >
       <Flex gap={16} vertical>
+        <RunsSection {...base} onConnectSource={onConnectSource} source={source} />
+        <ReachSection {...base} enabledDomains={enabledDomains} names={names} onOpenDomains={onOpenDomains} />
+        <EnvironmentSection composeId={composeId} onOpenVariables={onOpenVariables} service={service} />
+        <StorageSection {...base} />
         <MoreSection doc={doc} onOpenYaml={onOpenYaml} service={service} />
       </Flex>
     </Card>
