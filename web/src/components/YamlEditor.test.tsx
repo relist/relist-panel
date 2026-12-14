@@ -7,6 +7,9 @@ type FakeModel = { value: string; undoStops: number };
 
 // Models by path, kept across mounts the way Monaco keeps them.
 const models = new Map<string, FakeModel>();
+// What each decorations collection was last set to, and the model the editor shows now.
+const decorationSets: unknown[][] = [];
+const shown: { model?: FakeModel } = {};
 
 vi.mock('../monaco', () => ({}));
 vi.mock('@monaco-editor/react', async () => {
@@ -28,19 +31,29 @@ vi.mock('@monaco-editor/react', async () => {
           models.set(p.path, model);
         }
         const current = model;
+        shown.model = current;
+        const modelApi = (m: FakeModel) => ({
+          getFullModelRange: () => ({}),
+          getLineCount: () => m.value.split('\n').length,
+          getLineMaxColumn: (line: number) => m.value.split('\n')[line - 1].length + 1,
+          getValue: () => m.value,
+          setValue: (next: string) => {
+            m.value = next;
+          },
+        });
         p.onMount?.({
-          createDecorationsCollection: () => ({ clear() {}, set() {} }),
+          createDecorationsCollection: () => ({
+            clear() {},
+            set(next: unknown[]) {
+              decorationSets.push(next);
+            },
+          }),
           executeEdits: (_source: string, edits: { text: string }[]) => {
             current.value = edits[0].text;
             return true;
           },
-          getModel: () => ({
-            getFullModelRange: () => ({}),
-            getValue: () => current.value,
-            setValue: (next: string) => {
-              current.value = next;
-            },
-          }),
+          // The model shown now, which a new path swaps.
+          getModel: () => modelApi(shown.model ?? current),
           getValue: () => current.value,
           pushUndoStop: () => {
             current.undoStops++;
@@ -61,6 +74,8 @@ const { YamlEditor } = await import('./YamlEditor');
 
 afterEach(() => {
   models.clear();
+  decorationSets.length = 0;
+  shown.model = undefined;
 });
 
 describe('YamlEditor', () => {
@@ -92,5 +107,20 @@ describe('YamlEditor', () => {
     render(<YamlEditor onMount={onMount} path="compose-9" readOnly value="new" />);
     await vi.waitFor(() => expect(onMount).toHaveBeenCalled());
     expect(models.get('compose-9')).toEqual({ undoStops: 0, value: 'new' });
+  });
+
+  it('marks the owned lines as soon as they change, on the model shown now', async () => {
+    const onMount = vi.fn();
+    const owned = [{ endLine: 2, label: 'Image: a', startLine: 2, warn: false }];
+    const view = render(<YamlEditor decorations={[]} onMount={onMount} path="compose-10" value={'services:\n  image: a\n'} />);
+    await vi.waitFor(() => expect(onMount).toHaveBeenCalled());
+    view.rerender(<YamlEditor decorations={owned} onMount={onMount} path="compose-10" value={'services:\n  image: a\n'} />);
+    // No delay of its own: the page already debounces what it hands over.
+    expect(decorationSets.at(-1)).toHaveLength(2);
+    expect(decorationSets.at(-1)?.[1]).toMatchObject({ range: { startColumn: 11, startLineNumber: 2 } });
+    // The editor now shows another model; the lines are measured on it.
+    shown.model = { undoStops: 0, value: 'x: 1\n  image: abcdef\n' };
+    view.rerender(<YamlEditor decorations={[...owned]} onMount={onMount} path="compose-10" value={'services:\n  image: a\n'} />);
+    expect(decorationSets.at(-1)?.[1]).toMatchObject({ range: { startColumn: 16, startLineNumber: 2 } });
   });
 });

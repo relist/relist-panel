@@ -18,12 +18,18 @@ import { ComposePage } from './ComposePage';
 // The stand-in mounts like the editor does: it hands a fake editor to onMount once.
 const yamlEditor = vi.hoisted(() => ({
   editor: { focus: () => undefined, revealLineInCenter: (_line: number) => undefined, setPosition: (_at: unknown) => undefined },
-  props: undefined as undefined | { decorations?: unknown; readOnly?: boolean; value: string },
+  props: undefined as undefined | { decorations?: unknown; onChange?(next: string): void; readOnly?: boolean; value: string },
 }));
 vi.mock('../components/YamlEditor', async () => {
   const { useEffect } = await import('react');
   return {
-    YamlEditor: (props: { decorations?: unknown; onMount?(editor: unknown): void; readOnly?: boolean; value: string }) => {
+    YamlEditor: (props: {
+      decorations?: unknown;
+      onChange?(next: string): void;
+      onMount?(editor: unknown): void;
+      readOnly?: boolean;
+      value: string;
+    }) => {
       yamlEditor.props = props;
       useEffect(() => {
         props.onMount?.(yamlEditor.editor);
@@ -472,6 +478,25 @@ describe('Editor mode', () => {
     expect(await screen.findByTestId('yaml-editor')).toBeTruthy();
     expect(reveal).toHaveBeenCalledWith(4);
     expect(setPosition).toHaveBeenCalledWith({ column: 1, lineNumber: 4 });
+  });
+
+  it('marks the lines Simple owns from the draft once typing pauses', async () => {
+    localStorage.setItem('relist.composeEditorMode', 'yaml');
+    vi.spyOn(api, 'getSource').mockResolvedValue(null);
+    renderPage();
+    await screen.findByTestId('yaml-editor');
+    await waitFor(() => expect(yamlEditor.props?.decorations).toEqual([{ endLine: 3, label: 'Image: nginx', startLine: 3, warn: false }]));
+    act(() => yamlEditor.props?.onChange?.('services:\n  api:\n    image: caddy\n'));
+    act(() => yamlEditor.props?.onChange?.('services:\n  api:\n    image: caddy\n    restart: always\n'));
+    // Not on each keystroke: the lines follow once the draft has been still for a moment.
+    expect(yamlEditor.props?.value).toContain('restart: always');
+    expect(yamlEditor.props?.decorations).toEqual([{ endLine: 3, label: 'Image: nginx', startLine: 3, warn: false }]);
+    await waitFor(() =>
+      expect(yamlEditor.props?.decorations).toEqual([
+        { endLine: 3, label: 'Image: caddy', startLine: 3, warn: false },
+        { endLine: 4, label: 'Restart: Always', startLine: 4, warn: false },
+      ]),
+    );
   });
 
   it('shows a non-admin YAML even when Simple is the stored mode', async () => {

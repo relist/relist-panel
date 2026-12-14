@@ -59,6 +59,7 @@ import { ComposeTerminalTab } from '../components/ComposeTerminalTab';
 import { ComposeVariablesTab } from '../components/ComposeVariablesTab';
 import { readEditorMode, writeEditorMode, type EditorMode } from '../components/simple/editor-mode';
 import { SimpleEditor, type OpenYamlAt } from '../components/simple/SimpleEditor';
+import { useDebouncedValue } from '../components/simple/useDebouncedValue';
 import { keyLine } from '../data/compose-simple/more';
 import { ownedLines } from '../data/compose-simple/owned-lines';
 import { ComposeVolumesTab } from '../components/ComposeVolumesTab';
@@ -101,6 +102,9 @@ import { summaryBadge, vulnLink } from './vulnerabilities-view';
 import { buildComposeReport, composeBuilds, reportFilename } from './vuln-report';
 
 const { Text, Paragraph, Title } = Typography;
+
+/** How long the draft must stay still before YAML mode re-marks the lines Simple owns. */
+const OWNED_LINES_DEBOUNCE_MS = 200;
 
 /**
  * Compose detail (GUIDELINES §4.6–4.7), the port of the prototype's Compose
@@ -177,9 +181,11 @@ export function ComposePage() {
     if (mode === 'simple') yamlEditorRef.current = undefined;
     writeEditorMode(mode);
   };
+  // Parsed once typing pauses, not on each keystroke; the editor applies them as they come.
+  const settledDraft = useDebouncedValue(draft, OWNED_LINES_DEBOUNCE_MS);
   const ownedDecorations = useMemo(
-    () => (canEditFile && editorMode === 'yaml' ? ownedLines(draft) : undefined),
-    [canEditFile, editorMode, draft],
+    () => (canEditFile && editorMode === 'yaml' ? ownedLines(settledDraft) : undefined),
+    [canEditFile, editorMode, settledDraft],
   );
   const yamlEditorRef = useRef<Parameters<NonNullable<ComponentProps<typeof YamlEditor>['onMount']>>[0] | undefined>(undefined);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
