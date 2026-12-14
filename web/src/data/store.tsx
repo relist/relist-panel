@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 
 import { api, onSessionLost } from './api';
-import type { AccessView, BootSplashLook, LoginResult, ProjectInput, SignedInUser } from './api';
+import type { AccessView, AuthStatus, BootSplashLook, LoginResult, ProjectInput, SignedInUser } from './api';
+import { askForPasskey, passkeyCancelled, passkeyErrorMessage } from './passkeys';
 import type { Compose, ComposeDomains, DeploymentRequest, ComposeVariable, ComposePreview, EffectiveVariable, ServiceBindings, VariableSet, ComposeService, ComposeVolumes, Domain, DomainInput, EnvironmentVariable, HostMetrics, MetricWindow, OrphanVolume, Project, ServiceMetrics, VolumeListing, VolumeAccess, ZeroDowntimeService } from './types';
 import { findComposeLocation, findEnvironmentLocation, serviceFromFacts } from './types';
 import { pasteWrites } from './paste-writes';
@@ -50,9 +51,22 @@ export type AuthState = {
   access?: AccessView | null;
   /** The panel's boot splash look, once a status has reported it. */
   bootSplash?: BootSplashLook;
+  /** The domain passkeys work on; absent when passkeys are off. */
+  passkeyRpId?: string;
 };
 
 const signedOut: AuthState = { checked: true, authenticated: false };
+
+function authFromStatus(status: AuthStatus): AuthState {
+  return {
+    checked: true,
+    authenticated: status.authenticated,
+    user: status.user,
+    access: status.access,
+    bootSplash: status.bootSplash,
+    passkeyRpId: status.passkeyRpId,
+  };
+}
 
 type PanelValue = {
   auth: AuthState;
@@ -141,6 +155,12 @@ type PanelValue = {
   /** A pasted `.env` merges into the Environment's variables; with `prune`, keys the paste drops are deleted. */
   replaceVariables: (environmentId: number, rows: NewVariable[], mode: PasteMode) => Promise<void>;
   signIn: (email: string, password: string, code?: string) => Promise<LoginResult>;
+  /**
+   * Signs in with a passkey: the browser's prompt, or with `autofill` the
+   * passkeys it lists under the email field. Resolves false when the person
+   * closed the prompt.
+   */
+  signInWithPasskey: (autofill?: boolean) => Promise<boolean>;
   signOut: () => Promise<void>;
   stopCompose: (composeId: number) => Promise<void>;
   updateProject: (projectId: number, input: ProjectInput) => Promise<void>;
@@ -218,7 +238,7 @@ export function PanelProvider({ children }: { children: ReactNode }) {
   const loadAuthStatus = useCallback(async () => {
     await track('auth-status', async () => {
       const status = await api.authStatus();
-      setAuth({ checked: true, authenticated: status.authenticated, user: status.user, access: status.access, bootSplash: status.bootSplash });
+      setAuth(authFromStatus(status));
     });
   }, [track]);
 
@@ -235,12 +255,40 @@ export function PanelProvider({ children }: { children: ReactNode }) {
           // User; the next status read fills it in.
           try {
             const status = await api.authStatus();
-            setAuth({ checked: true, authenticated: status.authenticated, user: status.user, access: status.access, bootSplash: status.bootSplash });
+            setAuth(authFromStatus(status));
           } catch {
             setAuth({ checked: true, authenticated: true });
           }
         }
         return result;
+      });
+    },
+    [track],
+  );
+
+  const signInWithPasskey = useCallback(
+    async (autofill = false) => {
+      const ceremony = await api.passkeyLoginOptions();
+      let credential;
+      try {
+        credential = await askForPasskey(ceremony.publicKey, autofill);
+      } catch (reason: unknown) {
+        if (passkeyCancelled(reason)) {
+          return false;
+        }
+        throw new Error(passkeyErrorMessage(reason));
+      }
+      // Only the server's check is tracked: the browser's prompt (and an
+      // autofill request, which waits for as long as the page is open) is
+      // not the panel working.
+      return track('signin', async () => {
+        await api.passkeyLogin(ceremony.ceremonyId, credential);
+        try {
+          setAuth(authFromStatus(await api.authStatus()));
+        } catch {
+          setAuth({ checked: true, authenticated: true });
+        }
+        return true;
       });
     },
     [track],
@@ -1150,6 +1198,7 @@ export function PanelProvider({ children }: { children: ReactNode }) {
       saveVariable,
       services,
       signIn,
+      signInWithPasskey,
       signOut,
       stopCompose,
       updateProject,
@@ -1214,6 +1263,7 @@ export function PanelProvider({ children }: { children: ReactNode }) {
       saveCompose,
       saveVariable,
       signIn,
+      signInWithPasskey,
       signOut,
       stopCompose,
       updateProject,

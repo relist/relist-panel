@@ -131,7 +131,10 @@ func (s *Service) acceptInvite(w http.ResponseWriter, r *http.Request) {
 	if link.kind == tokenReset {
 		statements = append(statements,
 			statement{"UPDATE users SET totp_secret = NULL, totp_pending_secret = NULL, totp_last_step = NULL WHERE id = ?", []any{link.userID}},
+			// A reset is how a User who lost their devices gets back in, so
+			// it removes their passkeys with their two-factor.
 			statement{"DELETE FROM sessions WHERE user_id = ?", []any{link.userID}},
+			statement{"DELETE FROM passkeys WHERE user_id = ?", []any{link.userID}},
 		)
 	}
 	for _, st := range statements {
@@ -140,7 +143,7 @@ func (s *Service) acceptInvite(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	token, expiresAt, err := s.startSession(r.Context(), tx, link.userID)
+	token, expiresAt, err := s.startSession(r.Context(), tx, link.userID, sql.NullInt64{})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not create a session")
 		return

@@ -12,7 +12,7 @@ async function signIn(page: Page) {
   await page.goto('/signin');
   await page.getByLabel(/email/i).fill(env.adminEmail);
   await page.getByLabel(/password/i).first().fill(env.adminPassword);
-  await page.getByRole('button', { name: /sign in/i }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.waitForURL((u) => !u.pathname.startsWith('/signin'));
 }
 
@@ -36,7 +36,7 @@ test('a tab whose session the server ended goes back to sign-in', async ({ page,
 
   await page.reload();
   await expect(page).toHaveURL((u) => u.pathname.startsWith('/signin'));
-  await expect(page.getByRole('button', { name: /sign in/i })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
 });
 
 test('a tab whose session the server ended goes to sign-in on its next request, without a reload', async ({ page, context }) => {
@@ -55,6 +55,6 @@ test('a tab whose session the server ended goes to sign-in on its next request, 
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
   await expect(page).toHaveURL((u) => u.pathname.startsWith('/signin'));
-  await expect(page.getByRole('button', { name: /sign in/i })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { stillThisPage?: boolean }).stillThisPage)).toBe(true);
 });

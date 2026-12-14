@@ -17,6 +17,8 @@ var Routes = map[string]Rule{
 	"/":                                    {Level: LevelPublic},
 	"GET /healthz":                         {Level: LevelPublic},
 	"POST /api/auth/login":                 {Level: LevelPublic},
+	"POST /api/auth/passkey/login/options": {Level: LevelPublic},
+	"POST /api/auth/passkey/login":         {Level: LevelPublic},
 	"GET /api/invites/{token}":             {Level: LevelPublic},
 	"POST /api/invites/{token}":            {Level: LevelPublic},
 	"POST /api/migration/claim":            {Level: LevelPublic},
@@ -35,6 +37,11 @@ var Routes = map[string]Rule{
 	"POST /api/auth/2fa/setup":   {Level: LevelSignedIn},
 	"POST /api/auth/2fa/enable":  {Level: LevelSignedIn},
 	"POST /api/auth/2fa/disable": {Level: LevelSignedIn},
+	// A User's own passkeys; the handlers act only on the caller's.
+	"POST /api/auth/passkeys/options": {Level: LevelSignedIn},
+	"POST /api/auth/passkeys":         {Level: LevelSignedIn},
+	"PATCH /api/auth/passkeys/{id}":   {Level: LevelSignedIn},
+	"DELETE /api/auth/passkeys/{id}":  {Level: LevelSignedIn},
 	// The lock page polls it for everyone (ADR-0018).
 	"GET /api/migration/status":  {Level: LevelSignedIn},
 	"GET /api/projects":          {Level: LevelSignedIn},

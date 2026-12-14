@@ -75,6 +75,12 @@ export function UsersPage() {
       title: 'Two-factor',
     },
     {
+      dataIndex: 'passkeyCount',
+      key: 'passkeys',
+      render: (count: number) => (count > 0 ? count : <Text type="secondary">None</Text>),
+      title: 'Passkeys',
+    },
+    {
       dataIndex: 'lastLoginAt',
       key: 'lastLoginAt',
       render: (at: string | null) => (at ? <RelativeTime value={at} /> : <Text type="secondary">Never</Text>),

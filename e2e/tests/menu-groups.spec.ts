@@ -13,7 +13,7 @@ const groups: [string | null, [string, string][]][] = [
   ['Data', [['Databases', '/databases'], ['Backup destinations', '/backup-destinations']]],
   ['Routing', [['Traefik', '/traefik'], ['Certificates', '/certificates'], ['Basic auth', '/basic-auth']]],
   ['Security', [['Vulnerabilities', '/vulnerabilities'], ['Audit log', '/audit']]],
-  ['Panel', [['Users', '/users'], ['Panel update', '/panel-update']]],
+  ['Panel', [['Users', '/users'], ['Panel update', '/panel-update'], ['Panel settings', '/panel-settings']]],
 ];
 
 async function signIn(page: Page) {
@@ -21,7 +21,7 @@ async function signIn(page: Page) {
   await page.goto('/signin');
   await page.getByLabel(/email/i).fill(env.adminEmail);
   await page.getByLabel(/password/i).first().fill(env.adminPassword);
-  await page.getByRole('button', { name: /sign in/i }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.waitForURL((u) => !u.pathname.startsWith('/signin'));
   await expect(page.getByRole('menuitem').first()).toBeVisible();
 }
@@ -48,5 +48,5 @@ test('every grouped item opens its page in one click', async ({ page }) => {
       await expect(page.getByText("You don't have permission")).toHaveCount(0);
     }
   }
-  await expect(page.locator('.ant-breadcrumb')).toHaveText(/^Overview\s*\/\s*Panel update$/);
+  await expect(page.locator('.ant-breadcrumb')).toHaveText(/^Overview\s*\/\s*Panel settings$/);
 });
