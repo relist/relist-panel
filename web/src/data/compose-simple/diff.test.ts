@@ -14,4 +14,12 @@ describe('lineDiff', () => {
   it('reports pure additions and removals', () => {
     expect(lineDiff('a\n\n\n\nb\n', 'a\n\nb\n')).toEqual({ removed: ['', ''], added: [] });
   });
+
+  it('falls back to a whole-text replace when the table would be too large', () => {
+    const before = Array.from({ length: 1500 }, (_, i) => `a${i}`).join('\n');
+    const after = Array.from({ length: 1500 }, (_, i) => (i === 700 ? 'changed' : `a${i}`)).join('\n');
+    const diff = lineDiff(before, after);
+    expect(diff.removed).toHaveLength(1500);
+    expect(diff.added).toHaveLength(1500);
+  });
 });

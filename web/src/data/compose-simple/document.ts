@@ -187,6 +187,10 @@ export function writeCompose(doc: Document, format: FileFormat): string {
     const head = out.slice(0, -'null\n'.length).trimEnd();
     out = head === '' ? '' : `${head}\n`;
   }
+  if (isScalar(doc.contents) && doc.contents.value === null && doc.contents.source === '' && out.endsWith('\n\n')) {
+    // A file that is only `---` (and comments) has an empty root; it prints a blank line after the marker.
+    out = out.slice(0, -1);
+  }
   if (!format.finalNewline) {
     out = out.replace(/\n$/, '');
   }
@@ -206,8 +210,15 @@ export function applyEdit(text: string, edit: (doc: Document.Parsed) => void): s
   return writeCompose(opened.doc, opened.format);
 }
 
-/** null when text round-trips exactly; else the tidied text and how many original lines change. */
+/**
+ * null when text round-trips exactly; else the tidied text and how many original lines change.
+ * Also null (it does not throw) when the text does not open: there is nothing to tidy
+ * in a file Simple mode never shows, and the caller checks openCompose first anyway.
+ */
 export function tidyPreview(text: string): { tidied: string; lines: number } | null {
+  if (!openCompose(text).ok) {
+    return null;
+  }
   const tidied = applyEdit(text, () => {});
   if (tidied === text) {
     return null;

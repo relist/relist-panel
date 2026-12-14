@@ -28,7 +28,7 @@ describe('round trip', () => {
 });
 
 describe('empty and comment-only files', () => {
-  it.each(['', '# just a comment\n'])('%j round-trips', (text) => {
+  it.each(['', '# just a comment\n', '---\n', '# c\n---\n'])('%j round-trips', (text) => {
     expect(applyEdit(text, () => {})).toBe(text);
     expect(tidyPreview(text)).toBeNull();
   });
@@ -44,11 +44,37 @@ describe('tidyPreview', () => {
   it('UNTIDY: the tidy diff is exactly the three spacing changes', () => {
     const t = tidyPreview(fixtures.UNTIDY)!;
     const diff = lineDiff(fixtures.UNTIDY, t.tidied);
+    expect(diff.removed).toEqual(['    image: nginx   # c', '', '', '  b: {image: a,  restart: always}']);
     expect(diff.added).toEqual(['    image: nginx # c', '  b: {image: a, restart: always}']);
     // the comment line, two of the three blank lines, and the flow line;
     // the file writes flow maps without padding, so the tidied one keeps that
     expect(t.lines).toBe(diff.removed.length);
     expect(t.lines).toBe(4);
+  });
+});
+
+describe('tidyPreview on text that does not open', () => {
+  it('returns null instead of throwing', () => {
+    expect(tidyPreview('services:\n  - web\n')).toBeNull();
+    expect(tidyPreview('services:\n  web:\n    image: nginx\n   bad: x\n')).toBeNull();
+  });
+});
+
+describe('line endings kept by an edit', () => {
+  const edit = (d: Parameters<typeof applyEdit>[1]) => d;
+  it('keeps a missing final newline', () => {
+    const text = 'services:\n  web:\n    image: nginx';
+    expect(applyEdit(text, edit((d) => d.setIn(['services', 'web', 'restart'], 'always')))).toBe(
+      'services:\n  web:\n    image: nginx\n    restart: always',
+    );
+  });
+
+  it('keeps CRLF with a missing final newline', () => {
+    const text = 'services:\r\n  web:\r\n    image: nginx';
+    expect(applyEdit(text, () => {})).toBe(text);
+    expect(applyEdit(text, edit((d) => d.setIn(['services', 'web', 'restart'], 'always')))).toBe(
+      'services:\r\n  web:\r\n    image: nginx\r\n    restart: always',
+    );
   });
 });
 
