@@ -44,10 +44,25 @@ export function volumeKeyFor(doc: Document.Parsed, service: string): string {
   return key;
 }
 
+/**
+ * Adds a Service. Callers validate the name first (validateServiceName); this
+ * throws, rather than overwrite or corrupt the file, when the name is already
+ * a Service or `services` is something other than a map (or empty).
+ */
 export function addService(doc: Document.Parsed, input: NewService): void {
   const services = doc.get('services', true);
+  const empty = services === undefined || (isScalar(services) && services.value === null);
+  if (!empty && !isMap(services)) {
+    throw new Error('services must be a map of Service names');
+  }
+  if (serviceNames(doc).includes(input.name)) {
+    throw new Error(`A Service named ${input.name} already exists`);
+  }
   if (!isMap(services)) {
     doc.set('services', new YAMLMap());
+  } else if (services.flow && services.items.length === 0) {
+    // `services: {}`, what deleting the last Service leaves, grows back as a block map.
+    services.flow = false;
   }
   doc.setIn(['services', input.name], new YAMLMap());
   writeRuns(doc, input.name, input.runs);

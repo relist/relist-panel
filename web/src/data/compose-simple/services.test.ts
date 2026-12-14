@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { parseDocument } from 'yaml';
+
 import { applyEdit, openCompose } from './document';
 import { WITH_COMMENTS } from './fixtures';
 import { addService, deleteBlockedBy, deleteService, serviceNames, validateServiceName, volumeKeyFor, type NewService } from './services';
@@ -53,6 +55,22 @@ volumes:
       expect(out).toContain(line);
     }
     expect(serviceNames(open(out))).toEqual(['web', 'worker', 'cache']);
+  });
+
+  it('adds to a 4-space file in its own indent', () => {
+    const text = 'services:\n    web:\n        image: x\n        ports:\n            - "80:80"\n';
+    const out = applyEdit(text, (doc) => addService(doc, { ...CACHE, keepsData: null }));
+    expect(out).toBe(`${text}    cache:\n        image: redis:7\n        networks:\n            - relist-network\n        restart: unless-stopped\n`);
+  });
+
+  it('refuses a name that already exists, naming it', () => {
+    const text = 'services:\n  cache:\n    image: x\n';
+    expect(() => applyEdit(text, (doc) => addService(doc, CACHE))).toThrow('A Service named cache already exists');
+  });
+
+  it('refuses when services is not a map', () => {
+    const doc = parseDocument('services:\n  - web\n');
+    expect(() => addService(doc, CACHE)).toThrow('services must be a map');
   });
 
   it('uses a fresh volume key when the name is taken', () => {
@@ -150,5 +168,22 @@ describe('deleteBlockedBy', () => {
     expect(deleteBlockedBy(open('services:\n  base: &b\n    image: a\n  web: *b\n'), 'web')).toBeNull();
     expect(deleteBlockedBy(open('services:\n  a: &b\n    image: a\n'), 'a')).toBeNull();
     expect(deleteBlockedBy(open('services:\n  a:\n    x: &p\n      k: v\n    y: *p\n'), 'a')).toBeNull();
+  });
+
+  it('deleting the last Service leaves services as an empty map, and other top-level keys stay', () => {
+    const text = 'name: shop\nservices:\n  web:\n    image: x\nvolumes:\n  data:\nnetworks:\n  backend: {}\n';
+    const out = applyEdit(text, (doc) => {
+      deleteService(doc, 'web');
+    });
+    expect(out).toBe('name: shop\nservices: {}\nvolumes:\n  data:\nnetworks:\n  backend: {}\n');
+    const opened = openCompose(out);
+    expect(opened.ok).toBe(true);
+    expect(opened.ok && serviceNames(opened.doc)).toEqual([]);
+  });
+
+  it('a file left with services: {} takes a new Service again', () => {
+    expect(applyEdit('services: {}\n', (doc) => addService(doc, { ...CACHE, reach: 'compose', keepsData: null }))).toBe(
+      'services:\n  cache:\n    image: redis:7\n    restart: unless-stopped\n',
+    );
   });
 });
