@@ -130,7 +130,7 @@ function namedInUse(doc: Document.Parsed): { used: Set<string>; unknown: boolean
         if (
           merged ||
           (type !== undefined && (!plain(type) || (type as Scalar<string>).value.includes('${'))) ||
-          (source !== undefined && !plain(source))
+          (source !== undefined && (!plain(source) || (source as Scalar<string>).value.includes('${')))
         ) {
           unknown = true;
         } else if ((type === undefined || (type as Scalar<string>).value === 'volume') && source !== undefined) {
@@ -140,6 +140,9 @@ function namedInUse(doc: Document.Parsed): { used: Set<string>; unknown: boolean
         const mount = parseItem(item);
         if (mount.kind === 'named') {
           used.add(mount.volume);
+        } else if ((mount.kind === 'host' ? mount.source : mount.text).includes('${')) {
+          // `${VOL}` may name a volume once compose fills it in.
+          unknown = true;
         }
       }
     }

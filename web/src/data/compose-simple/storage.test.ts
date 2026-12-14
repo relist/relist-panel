@@ -207,6 +207,9 @@ describe('lastUseOf counts every use', () => {
     ['an aliased type', 'x: &t volume\n', '      - type: *t\n        source: cache\n        target: /c\n'],
     ['a merged row', 'x: &r\n  source: cache\n  target: /c\n', '      - <<: *r\n'],
     ['an interpolated type', '', '      - type: ${KIND}\n        source: cache\n        target: /c\n'],
+    ['an interpolated long-syntax source', '', '      - type: volume\n        source: ${VOL}\n        target: /c\n'],
+    ['an interpolated short-syntax source', '', '      - ${VOL}:/c\n'],
+    ['a defaulted short-syntax source', '', '      - ${VOL:-cache}:/c\n'],
   ])('treats %s as still in use', (_name, head, row) => {
     const text = `${head}${WEB}  api:\n    image: x\n    volumes:\n${row}${TAIL}`;
     expect(removeFirst(text)).toBeNull();
