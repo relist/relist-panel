@@ -9,3 +9,17 @@ export function parseSeconds(value: unknown): number | null {
 export function formatSeconds(seconds: number): string {
   return `${seconds}s`;
 }
+
+export type Memory = { amount: number; unit: 'MB' | 'GB' };
+
+/** Only whole megabytes or gigabytes like `512m` or `2G`. */
+export function parseMemory(value: unknown): Memory | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const match = /^(\d+)([mg])$/i.exec(value);
+  if (!match) {
+    return null;
+  }
+  return { amount: Number(match[1]), unit: match[2].toLowerCase() === 'g' ? 'GB' : 'MB' };
+}
