@@ -55,7 +55,7 @@ describe('RunsSection', () => {
     const user = userEvent.setup();
     const h = harness(build);
     render(<RunsSection {...h} doc={open(build)} onConnectSource={vi.fn()} service="web" source={source} />);
-    await user.click(screen.getByRole('textbox'));
+    await user.click(screen.getByRole('textbox', { name: 'Folder in repo' }));
     await user.paste('../x');
     expect(screen.getByText("A folder can't use ..")).toBeTruthy();
     expect(h.onInvalid).toHaveBeenCalledWith('folder', true);
@@ -67,7 +67,7 @@ describe('RunsSection', () => {
     const h = harness(build);
     render(<RunsSection {...h} doc={open(build)} onConnectSource={vi.fn()} service="web" source={source} />);
     expect(screen.getByText('acme/shop /')).toBeTruthy();
-    await user.type(screen.getByRole('textbox'), 'services/api');
+    await user.type(screen.getByRole('textbox', { name: 'Folder in repo' }), 'services/api');
     expect(h.texts.at(-1)).toContain('build: ./src/services/api');
     expect(h.onInvalid).toHaveBeenLastCalledWith('folder', false);
   });
@@ -99,9 +99,50 @@ describe('RunsSection', () => {
     const view = render(<RunsSection {...h} doc={open(build)} onConnectSource={vi.fn()} service="web" source={source} />);
     const other = 'services:\n  web:\n    build: ./src/api\n';
     view.rerender(<RunsSection {...h} doc={open(other)} onConnectSource={vi.fn()} service="web" source={source} />);
-    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('api');
+    expect((screen.getByRole('textbox', { name: 'Folder in repo' }) as HTMLInputElement).value).toBe('api');
     view.rerender(<RunsSection {...h} doc={open(build)} onConnectSource={vi.fn()} service="web" source={source} />);
-    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('');
+    expect((screen.getByRole('textbox', { name: 'Folder in repo' }) as HTMLInputElement).value).toBe('');
+  });
+
+  it('writes the Dockerfile when the field is left', async () => {
+    const user = userEvent.setup();
+    const h = harness(build);
+    render(<RunsSection {...h} doc={open(build)} onConnectSource={vi.fn()} service="web" source={source} />);
+    expect(screen.getByText('Empty means Dockerfile')).toBeTruthy();
+    await user.type(screen.getByRole('textbox', { name: 'Dockerfile' }), 'Dockerfile.prod');
+    expect(h.apply).not.toHaveBeenCalled();
+    await user.tab();
+    expect(h.apply).toHaveBeenCalledTimes(1);
+    expect(h.texts.at(-1)).toBe('services:\n  web:\n    build:\n      context: ./src\n      dockerfile: Dockerfile.prod\n');
+  });
+
+  it('shows the Dockerfile and clears it back to the default', async () => {
+    const user = userEvent.setup();
+    const text = 'services:\n  web:\n    build:\n      context: ./src/api\n      dockerfile: Dockerfile.dev\n';
+    const h = harness(text);
+    render(<RunsSection {...h} doc={open(text)} onConnectSource={vi.fn()} service="web" source={source} />);
+    const field = screen.getByRole('textbox', { name: 'Dockerfile' }) as HTMLInputElement;
+    expect(field.value).toBe('Dockerfile.dev');
+    await user.clear(field);
+    await user.keyboard('{Enter}');
+    expect(h.texts.at(-1)).toBe('services:\n  web:\n    build:\n      context: ./src/api\n');
+  });
+
+  it('writes nothing when the Dockerfile is left unchanged', async () => {
+    const user = userEvent.setup();
+    const h = harness(build);
+    render(<RunsSection {...h} doc={open(build)} onConnectSource={vi.fn()} service="web" source={source} />);
+    await user.click(screen.getByRole('textbox', { name: 'Dockerfile' }));
+    await user.tab();
+    expect(h.apply).not.toHaveBeenCalled();
+  });
+
+  it('follows the Dockerfile when the file changes under it', () => {
+    const h = harness(build);
+    const view = render(<RunsSection {...h} doc={open(build)} onConnectSource={vi.fn()} service="web" source={source} />);
+    const other = 'services:\n  web:\n    build:\n      context: ./src\n      dockerfile: Other\n';
+    view.rerender(<RunsSection {...h} doc={open(other)} onConnectSource={vi.fn()} service="web" source={source} />);
+    expect((screen.getByRole('textbox', { name: 'Dockerfile' }) as HTMLInputElement).value).toBe('Other');
   });
 
   it('shows a read-only reason with a way to YAML', async () => {

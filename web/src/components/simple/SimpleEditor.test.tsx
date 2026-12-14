@@ -81,10 +81,10 @@ describe('SimpleEditor', () => {
     const user = userEvent.setup();
     const source = { repoUrl: 'https://github.com/acme/shop.git', sparsePaths: [] } as unknown as ComposeSource;
     renderEditor('services:\n  a:\n    build: ./src/a\n  b:\n    build: ./src/b\n', { source });
-    await user.click(screen.getByRole('textbox'));
+    await user.click(screen.getByRole('textbox', { name: 'Folder in repo' }));
     await user.paste('../bad');
     await user.click(screen.getByText('b'));
-    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('b');
+    expect((screen.getByRole('textbox', { name: 'Folder in repo' }) as HTMLInputElement).value).toBe('b');
   });
 
   function Harness({ initial, onDraft, ...props }: { initial: string; onDraft?(text: string): void } & Partial<SimpleEditorProps>) {
@@ -191,12 +191,12 @@ describe('SimpleEditor', () => {
     const source = { repoUrl: 'https://github.com/acme/shop.git', sparsePaths: [] } as unknown as ComposeSource;
     const onDraft = vi.fn();
     render(<Harness initial={'services:\n  api:\n    build: ./src/api\n    command:   run\n'} onDraft={onDraft} source={source} />);
-    await user.tripleClick(screen.getByRole('textbox'));
+    await user.tripleClick(screen.getByRole('textbox', { name: 'Folder in repo' }));
     await user.paste('web');
     const tidy = (await screen.findByText(/Simple mode will tidy/)).closest('[role="dialog"]') as HTMLElement;
     await user.click(within(tidy).getByRole('button', { name: 'Cancel' }));
     expect(onDraft).not.toHaveBeenCalled();
-    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('api');
+    expect((screen.getByRole('textbox', { name: 'Folder in repo' }) as HTMLInputElement).value).toBe('api');
     expect(screen.getByText('Written as ./src/api')).toBeTruthy();
   });
 
@@ -234,7 +234,7 @@ describe('SimpleEditor', () => {
     const source = { repoUrl: 'https://github.com/acme/shop.git', sparsePaths: [] } as unknown as ComposeSource;
     renderEditor('services:\n  api:\n    build: ./src/api\n', { source });
     expect(screen.queryByText('1 to check')).toBeNull();
-    await user.clear(screen.getByRole('textbox'));
+    await user.clear(screen.getByRole('textbox', { name: 'Folder in repo' }));
     await user.paste('../bad');
     expect(await screen.findByText('1 to check')).toBeTruthy();
   });
