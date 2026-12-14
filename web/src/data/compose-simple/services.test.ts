@@ -42,6 +42,30 @@ volumes:
     expect(out).toBe('services:\n  cache:\n    image: redis:7\n    restart: unless-stopped\n');
   });
 
+  describe('a file with only a document marker or comments', () => {
+    const WEB: NewService = { name: 'web', runs: { kind: 'image', image: 'nginx' }, reach: 'compose', keepsData: null };
+
+    it('adds under the marker', () => {
+      expect(applyEdit('---\n', (doc) => addService(doc, WEB))).toBe('---\nservices:\n  web:\n    image: nginx\n    restart: unless-stopped\n');
+    });
+
+    it('keeps the comment on the marker line, under the marker', () => {
+      expect(applyEdit('--- # c\n', (doc) => addService(doc, WEB))).toBe(
+        '---\n# c\nservices:\n  web:\n    image: nginx\n    restart: unless-stopped\n',
+      );
+      // What the tidy notice leaves the same file as.
+      expect(applyEdit('---\n # c\n', (doc) => addService(doc, WEB))).toBe(
+        '---\n# c\nservices:\n  web:\n    image: nginx\n    restart: unless-stopped\n',
+      );
+    });
+
+    it('keeps comments before and after the marker', () => {
+      expect(applyEdit('# top\n---\n# after\n', (doc) => addService(doc, WEB))).toBe(
+        '# top\n---\n# after\nservices:\n  web:\n    image: nginx\n    restart: unless-stopped\n',
+      );
+    });
+  });
+
   it('writes a build and no network for internet reach', () => {
     const out = applyEdit('', (doc) =>
       addService(doc, { name: 'web', runs: { kind: 'build', folder: 'app', dockerfile: '' }, reach: 'internet', keepsData: null }),

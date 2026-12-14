@@ -58,6 +58,14 @@ export function addService(doc: Document.Parsed, input: NewService): void {
   if (serviceNames(doc).includes(input.name)) {
     throw new Error(`A Service named ${input.name} already exists`);
   }
+  if (isScalar(doc.contents) && doc.contents.value === null) {
+    // An empty root (a file of only `---` and comments) becomes a map; its comments move above `services:`.
+    const root = doc.createNode({}) as YAMLMap;
+    const comments = [doc.contents.commentBefore, doc.contents.comment].filter((comment) => comment != null);
+    if (comments.length > 0) root.commentBefore = comments.join('\n');
+    // A built node has no source range; Document.Parsed types its contents as parsed nodes only.
+    (doc as Document).contents = root;
+  }
   if (!isMap(services)) {
     doc.set('services', new YAMLMap());
   } else if (services.flow && services.items.length === 0) {
