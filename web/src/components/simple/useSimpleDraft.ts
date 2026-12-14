@@ -19,6 +19,17 @@ export type Tidy = { before: string; after: string; lines: number };
 /** What the tidy notice holds: the tidied text with every edit made since it opened. */
 type Held = Tidy & { onWritten: (() => void)[] };
 
+/** Runs each follow-up on its own: the edit is already written, so one that throws neither undoes it nor stops the rest. */
+function runFollowUps(followUps: (() => void)[]) {
+  for (const run of followUps) {
+    try {
+      run();
+    } catch (err) {
+      console.error('A follow-up to a Simple edit failed', err);
+    }
+  }
+}
+
 /**
  * The one door every Simple edit goes through. It applies each edit to the
  * latest text, not to the text of the render that made the edit, so two edits
@@ -80,7 +91,7 @@ export function useSimpleDraft(draft: string, setDraft: (next: string) => void) 
         void message.error(`Simple mode could not make this change: ${err instanceof Error ? err.message : String(err)}`);
         return false;
       }
-      onWritten?.();
+      if (onWritten) runFollowUps([onWritten]);
       return true;
     },
     [hold, message, setDraft],
@@ -96,7 +107,7 @@ export function useSimpleDraft(draft: string, setDraft: (next: string) => void) 
     hold(null);
     latest.current = pending.after;
     setDraft(pending.after);
-    for (const run of pending.onWritten) run();
+    runFollowUps(pending.onWritten);
   }, [cancelTidy, hold, setDraft]);
 
   return { apply, cancelTidy, cancelled, confirmTidy, tidy };

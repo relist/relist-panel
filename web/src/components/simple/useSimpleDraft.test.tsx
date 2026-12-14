@@ -164,6 +164,38 @@ describe('useSimpleDraft', () => {
     expect(staleRun).not.toHaveBeenCalled();
   });
 
+  it('runs every onWritten even when one throws, and logs the throw', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const boom = new Error('boom');
+    const throwing = () => {
+      throw boom;
+    };
+
+    const clean = renderHook(() => useLive(FOUR_SPACE), { wrapper: App });
+    let written: boolean | undefined;
+    act(() => {
+      written = clean.result.current.apply((doc) => doc.setIn(['services', 'web', 'image'], 'caddy'), { onWritten: throwing });
+    });
+    expect(written).toBe(true);
+    expect(clean.result.current.draft).toContain('image: caddy');
+    expect(error).toHaveBeenCalledWith(expect.any(String), boom);
+
+    error.mockClear();
+    const held = renderHook(() => useLive(UNTIDY), { wrapper: App });
+    const after = vi.fn();
+    act(() => {
+      held.result.current.apply(image, { onWritten: throwing });
+    });
+    act(() => {
+      held.result.current.apply(restart, { onWritten: after });
+    });
+    act(() => held.result.current.confirmTidy());
+    expect(after).toHaveBeenCalledTimes(1);
+    expect(held.result.current.draft).toContain('restart: always');
+    expect(error).toHaveBeenCalledWith(expect.any(String), boom);
+    error.mockRestore();
+  });
+
   it('does nothing when the text does not open', () => {
     const setDraft = vi.fn();
     const onWritten = vi.fn();
