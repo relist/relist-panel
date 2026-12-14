@@ -10,6 +10,8 @@ describe('parseFolderInput', () => {
     ['', ''],
     ['./', ''],
     ['a//b', 'a/b'],
+    ['a/./b', 'a/b'],
+    ['./a/./b/.', 'a/b'],
   ])('%j -> %j', (input, folder) => {
     expect(parseFolderInput(input)).toEqual({ ok: true, folder });
   });
@@ -44,6 +46,8 @@ describe('contextToFolder', () => {
     ['../src/api', null],
     ['./src//api', 'api'],
     ['.//src///a//b/', 'a/b'],
+    ['./src/./api', 'api'],
+    ['src/api/.', 'api'],
   ])('%j -> %j', (context, folder) => {
     expect(contextToFolder(context)).toBe(folder);
   });

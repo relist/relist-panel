@@ -112,4 +112,36 @@ describe('writeRuns', () => {
     expect(diff.removed).toHaveLength(1);
     expect(after).toContain('context: ./src/api');
   });
+
+  it('an empty image (after trim) never writes image: ""', () => {
+    const text = 'services:\n  web:\n    restart: always\n';
+    expect(edit(text, { kind: 'image', image: '' })).toBe(text);
+    expect(edit(text, { kind: 'image', image: '  ' })).toBe(text);
+    // switching from build still drops the build, so the mode switch works
+    expect(edit('services:\n  web:\n    build: ./src\n    restart: always\n', { kind: 'image', image: '' })).toBe(text);
+    // clearing the field removes the key (it reads back as empty)
+    expect(edit('services:\n  web:\n    image: nginx\n    restart: always\n', { kind: 'image', image: '' })).toBe(text);
+  });
+
+  it('a build map without a context gets one and keeps its other keys', () => {
+    const text = 'services:\n  web:\n    build:\n      dockerfile: D\n      args:\n        A: "1"\n';
+    const after = edit(text, { kind: 'build', folder: 'api', dockerfile: 'D' });
+    expect(after).toContain('context: ./src/api');
+    expect(after).toContain('dockerfile: D');
+    expect(after).toContain('A: "1"');
+  });
+
+  it('build args survive a folder change', () => {
+    const text = 'services:\n  web:\n    build:\n      context: ./src\n      args:\n        A: "1"\n';
+    const after = edit(text, { kind: 'build', folder: 'api', dockerfile: '' });
+    expect(after).toBe('services:\n  web:\n    build:\n      context: ./src/api\n      args:\n        A: "1"\n');
+  });
+
+  it('a string build in a different spelling keeps its context when it becomes a map', () => {
+    const text = 'services:\n  web:\n    build: ./src/app/\n';
+    const after = edit(text, { kind: 'build', folder: 'app', dockerfile: 'D' });
+    expect(after).toBe('services:\n  web:\n    build:\n      context: ./src/app/\n      dockerfile: D\n');
+    const other = edit('services:\n  web:\n    build: src/app\n', { kind: 'build', folder: 'app', dockerfile: '' });
+    expect(other).toBe('services:\n  web:\n    build: src/app\n');
+  });
 });

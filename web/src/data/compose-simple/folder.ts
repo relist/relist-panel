@@ -3,7 +3,11 @@
 const BUILD_PREFIX = './src';
 
 function normalise(path: string): string {
-  return path.replace(/\/{2,}/g, '/').replace(/^(\.\/)+/, '').replace(/\/+$/, '');
+  return path
+    .replace(/\/{2,}/g, '/')
+    .replace(/(\/\.)+(?=\/|$)/g, '')
+    .replace(/^(\.\/)+/, '')
+    .replace(/\/+$/, '');
 }
 
 export function parseFolderInput(input: string): { ok: true; folder: string } | { ok: false; error: string } {

@@ -73,6 +73,12 @@ export function writeRuns(doc: Document.Parsed, service: string, next: Runs): vo
   const path = ['services', service];
   if (next.kind === 'image') {
     svc.delete('build');
+    if (next.image.trim() === '') {
+      // Never write `image: ""`. The key goes away and reads back as an empty image, which the UI flags as invalid.
+      // (Doing nothing at all would break the Image/Build switch and snap a cleared field back.)
+      svc.delete('image');
+      return;
+    }
     if (scalarString(svc.get('image', true)) !== next.image) {
       doc.setIn([...path, 'image'], next.image);
     }
