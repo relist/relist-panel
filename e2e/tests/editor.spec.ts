@@ -44,6 +44,8 @@ test('Monaco loads only when an editor opens, with its YAML worker', async ({ pa
   expect(scripts.filter((s) => /editor\.api|monaco|worker/.test(s))).toEqual([]);
 
   await page.goto(editorPath);
+  // Admins start in Simple mode; Monaco mounts once YAML is picked.
+  await page.getByText('YAML', { exact: true }).click();
   const editor = page.locator('.monaco-editor').first();
   await expect(editor).toBeVisible();
   await expect(editor).toContainText('traefik/whoami');

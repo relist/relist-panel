@@ -15,7 +15,30 @@ import type { Compose, ComposeSource } from '../data/types';
 import { ComposePage } from './ComposePage';
 
 // Monaco's workers need a browser; the Source card, modal, and controls remain real.
-vi.mock('../components/YamlEditor', () => ({ YamlEditor: () => null }));
+// The stand-in mounts like the editor does: it hands a fake editor to onMount once.
+const yamlEditor = vi.hoisted(() => ({
+  editor: { focus: () => undefined, revealLineInCenter: (_line: number) => undefined, setPosition: (_at: unknown) => undefined },
+  props: undefined as undefined | { decorations?: unknown; onChange?(next: string): void; readOnly?: boolean; value: string },
+}));
+vi.mock('../components/YamlEditor', async () => {
+  const { useEffect } = await import('react');
+  return {
+    YamlEditor: (props: {
+      decorations?: unknown;
+      onChange?(next: string): void;
+      onMount?(editor: unknown): void;
+      readOnly?: boolean;
+      value: string;
+    }) => {
+      yamlEditor.props = props;
+      useEffect(() => {
+        props.onMount?.(yamlEditor.editor);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, []);
+      return <div data-testid="yaml-editor" />;
+    },
+  };
+});
 vi.mock('@xterm/xterm', () => ({ Terminal: vi.fn() }));
 
 function deferred<T>() {
@@ -76,6 +99,8 @@ function renderPage(composeId = 7, tab?: string) {
 }
 
 beforeEach(() => {
+  // The Simple form is slow to render in jsdom; only the Editor mode tests need it.
+  localStorage.setItem('relist.composeEditorMode', 'yaml');
   vi.spyOn(api, 'authStatus').mockResolvedValue({ authenticated: true });
   vi.spyOn(api, 'listProjects').mockResolvedValue([{
     createdAt: '2026-10-12T00:00:00Z', description: '', environmentCount: 1, environments: [], id: 1,
@@ -94,7 +119,7 @@ beforeEach(() => {
   vi.spyOn(api, 'listZeroDowntime').mockResolvedValue([]);
 });
 
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
 
 describe('Compose Source loading', () => {
   it('keeps the current Compose error and Retry after an old Compose succeeds', async () => {
@@ -417,5 +442,88 @@ describe('Roles on the Compose page', () => {
     expect((screen.getByRole('button', { name: /Waiting for approval/ }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'More deploy options' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: /Deploy now/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('Editor mode', () => {
+  beforeEach(() => { localStorage.clear(); });
+  afterEach(() => { localStorage.clear(); });
+
+  it('lets an admin switch between Simple and YAML, remembering the choice', async () => {
+    vi.spyOn(api, 'getSource').mockResolvedValue(null);
+    vi.spyOn(api, 'effectiveVariables').mockResolvedValue([]);
+    const user = userEvent.setup();
+    renderPage();
+    const simple = await screen.findByRole('radio', { name: 'Simple' });
+    expect((simple as HTMLInputElement).checked).toBe(true);
+    expect(await screen.findByText('Services · 1')).toBeTruthy();
+    await user.click(screen.getByText('YAML'));
+    expect(localStorage.getItem('relist.composeEditorMode')).toBe('yaml');
+    expect(screen.queryByText('Services · 1')).toBeNull();
+  });
+
+  it('opens a key from More in YAML on its line', async () => {
+    vi.spyOn(api, 'getSource').mockResolvedValue(null);
+    vi.spyOn(api, 'effectiveVariables').mockResolvedValue([]);
+    vi.mocked(api.listComposes).mockResolvedValue([
+      { ...compose(7), yamlContent: 'services:\n  api:\n    image: nginx\n    command: run\n' },
+      compose(8),
+    ]);
+    const reveal = vi.spyOn(yamlEditor.editor, 'revealLineInCenter');
+    const setPosition = vi.spyOn(yamlEditor.editor, 'setPosition');
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByText('1 settings only YAML mode shows'));
+    await user.click(screen.getByRole('button', { name: 'Open in YAML' }));
+    expect(await screen.findByTestId('yaml-editor')).toBeTruthy();
+    expect(reveal).toHaveBeenCalledWith(4);
+    expect(setPosition).toHaveBeenCalledWith({ column: 1, lineNumber: 4 });
+  });
+
+  it('marks the lines Simple owns from the draft once typing pauses', async () => {
+    localStorage.setItem('relist.composeEditorMode', 'yaml');
+    vi.spyOn(api, 'getSource').mockResolvedValue(null);
+    renderPage();
+    await screen.findByTestId('yaml-editor');
+    await waitFor(() => expect(yamlEditor.props?.decorations).toEqual([{ endLine: 3, label: 'Image: nginx', startLine: 3, warn: false }]));
+    act(() => yamlEditor.props?.onChange?.('services:\n  api:\n    image: caddy\n'));
+    act(() => yamlEditor.props?.onChange?.('services:\n  api:\n    image: caddy\n    restart: always\n'));
+    // Not on each keystroke: the lines follow once the draft has been still for a moment.
+    expect(yamlEditor.props?.value).toContain('restart: always');
+    expect(yamlEditor.props?.decorations).toEqual([{ endLine: 3, label: 'Image: nginx', startLine: 3, warn: false }]);
+    await waitFor(() =>
+      expect(yamlEditor.props?.decorations).toEqual([
+        { endLine: 3, label: 'Image: caddy', startLine: 3, warn: false },
+        { endLine: 4, label: 'Restart: Always', startLine: 4, warn: false },
+      ]),
+    );
+  });
+
+  it('shows a non-admin YAML even when Simple is the stored mode', async () => {
+    localStorage.setItem('relist.composeEditorMode', 'simple');
+    vi.mocked(api.authStatus).mockResolvedValue({
+      authenticated: true,
+      user: { id: 5, email: 'm@example.com', isAdmin: false, isOwner: false },
+      access: { projects: [{ id: 1, role: null, environments: [{ id: 2, role: 'editor' }] }] },
+    });
+    vi.spyOn(api, 'getSource').mockResolvedValue(null);
+    renderPage();
+    await screen.findByRole('heading', { name: 'Compose 7' });
+    expect(await screen.findByTestId('yaml-editor')).toBeTruthy();
+    expect(yamlEditor.props?.readOnly).toBe(true);
+    expect(screen.queryByText('Services · 1')).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Simple' })).toBeNull();
+  });
+
+  it('shows a non-admin no Simple control', async () => {
+    vi.mocked(api.authStatus).mockResolvedValue({
+      authenticated: true,
+      user: { id: 5, email: 'm@example.com', isAdmin: false, isOwner: false },
+      access: { projects: [{ id: 1, role: null, environments: [{ id: 2, role: 'editor' }] }] },
+    });
+    vi.spyOn(api, 'getSource').mockResolvedValue(null);
+    renderPage();
+    await screen.findByRole('heading', { name: 'Compose 7' });
+    expect(screen.queryByRole('radio', { name: 'Simple' })).toBeNull();
   });
 });
