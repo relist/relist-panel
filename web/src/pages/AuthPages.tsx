@@ -1,5 +1,6 @@
-import { CloudServerOutlined, LockOutlined, SafetyCertificateOutlined, ThunderboltOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Flex, Form, Input, Layout, Spin, Typography, theme } from 'antd';
+import { CloudServerOutlined, KeyOutlined, LockOutlined, SafetyCertificateOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import { WebAuthnAbortService } from '@simplewebauthn/browser';
+import { Alert, Button, Card, Divider, Flex, Form, Input, Layout, Spin, Typography, theme } from 'antd';
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
@@ -7,6 +8,7 @@ import { signInTarget } from '../app/entry';
 import { paths } from '../app/paths';
 import { CenteredScreen } from '../app/CenteredScreen';
 import type { LoginResult } from '../data/api';
+import { passkeyAutofillSupported, passkeysWorkHere } from '../data/passkeys';
 import { usePanel } from '../data/store';
 import { backToPassword, nextStep, rateLimitMessage } from './signin-view';
 import type { SignInStep } from './signin-view';
@@ -121,7 +123,7 @@ function AuthError({ message }: { message: string }) {
 }
 
 export function SignInPage() {
-  const { auth, isPending, signIn } = usePanel();
+  const { auth, isPending, signIn, signInWithPasskey } = usePanel();
   const navigate = useNavigate();
   const location = useLocation();
   const [form] = Form.useForm<{ email: string; password: string }>();
@@ -129,6 +131,11 @@ export function SignInPage() {
   const [error, setError] = useState<string>();
   const [codeError, setCodeError] = useState<string>();
   const [code, setCode] = useState('');
+  const [passkeyPending, setPasskeyPending] = useState(false);
+  // Bumped after the passkey button's prompt ends without signing in, so the
+  // email field offers passkeys again.
+  const [autofillRound, setAutofillRound] = useState(0);
+  const passkeysHere = passkeysWorkHere(auth.passkeyRpId);
 
   // The deep link that sent the visitor here (set by the gate's redirect).
   const from = (location.state as { from?: unknown } | null)?.from;
@@ -140,6 +147,30 @@ export function SignInPage() {
       navigate(signInTarget(from, paths.overview), { replace: true });
     }
   }, [auth.authenticated, from, navigate]);
+
+  // The browser lists the person's passkeys under the email field
+  // (conditional UI). The request waits for as long as the page is open; it is
+  // cancelled on leaving, and replaced when the passkey button asks instead.
+  useEffect(() => {
+    if (!auth.checked || auth.authenticated || !passkeysHere) {
+      return undefined;
+    }
+    let active = true;
+    void passkeyAutofillSupported().then((supported) => {
+      if (!active || !supported) {
+        return;
+      }
+      signInWithPasskey(true).catch((reason: unknown) => {
+        if (active) {
+          setError(reason instanceof Error ? reason.message : 'Sign in failed');
+        }
+      });
+    });
+    return () => {
+      active = false;
+      WebAuthnAbortService.cancelCeremony();
+    };
+  }, [auth.authenticated, auth.checked, autofillRound, passkeysHere, signInWithPasskey]);
 
   if (!auth.checked) {
     return (
@@ -188,6 +219,22 @@ export function SignInPage() {
     }
   };
 
+  const submitPasskey = async () => {
+    setError(undefined);
+    setPasskeyPending(true);
+    let signedIn = false;
+    try {
+      signedIn = await signInWithPasskey();
+    } catch (reason: unknown) {
+      setError(reason instanceof Error ? reason.message : 'Sign in failed');
+    } finally {
+      setPasskeyPending(false);
+    }
+    if (!signedIn) {
+      setAutofillRound((round) => round + 1);
+    }
+  };
+
   const back = () => {
     setCode('');
     setError(undefined);
@@ -224,6 +271,22 @@ export function SignInPage() {
         </Flex>
       ) : (
         <>
+          {passkeysHere && (
+            <>
+              <Button
+                block
+                icon={<KeyOutlined />}
+                loading={passkeyPending}
+                onClick={() => {
+                  void submitPasskey();
+                }}
+                size="large"
+              >
+                Sign in with a passkey
+              </Button>
+              <Divider plain>or use your password</Divider>
+            </>
+          )}
           <Form
             form={form}
             layout="vertical"
@@ -234,7 +297,13 @@ export function SignInPage() {
             requiredMark={false}
           >
             <Form.Item label="Email" name="email" rules={[{ message: 'Enter your email address', required: true }]}>
-              <Input autoComplete="email" autoFocus placeholder="admin@relist.local" size="large" />
+              {/* "webauthn" lets the browser list passkeys under the field. */}
+              <Input
+                autoComplete={passkeysHere ? 'username webauthn' : 'email'}
+                autoFocus
+                placeholder="admin@relist.local"
+                size="large"
+              />
             </Form.Item>
             <Form.Item label="Password" name="password" rules={[{ message: 'Enter your password', required: true }]}>
               <Input.Password autoComplete="current-password" placeholder="••••••••" prefix={<LockOutlined />} size="large" />

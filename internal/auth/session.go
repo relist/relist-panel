@@ -19,8 +19,9 @@ func HashSessionToken(token string) string {
 }
 
 // startSession creates a session for userID in the caller's transaction. The
-// caller sets the cookie once the transaction commits.
-func (s *Service) startSession(ctx context.Context, tx *sql.Tx, userID int64) (string, time.Time, error) {
+// caller sets the cookie once the transaction commits. passkeyID names the
+// passkey that signed in, if one did: deleting it ends the session.
+func (s *Service) startSession(ctx context.Context, tx *sql.Tx, userID int64, passkeyID sql.NullInt64) (string, time.Time, error) {
 	now := s.now().UTC()
 	expiresAt := now.Add(sessionMaxLifetime)
 	token, err := newSessionToken()
@@ -28,9 +29,9 @@ func (s *Service) startSession(ctx context.Context, tx *sql.Tx, userID int64) (s
 		return "", time.Time{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO sessions (token_hash, user_id, expires_at, created_at, last_seen_at)
-		VALUES (?, ?, ?, ?, ?)
-	`, HashSessionToken(token), userID, expiresAt.Unix(), now.Unix(), now.Unix()); err != nil {
+		INSERT INTO sessions (token_hash, user_id, expires_at, created_at, last_seen_at, passkey_id)
+		VALUES (?, ?, ?, ?, ?, ?)
+	`, HashSessionToken(token), userID, expiresAt.Unix(), now.Unix(), now.Unix(), passkeyID); err != nil {
 		return "", time.Time{}, err
 	}
 	return token, expiresAt, nil

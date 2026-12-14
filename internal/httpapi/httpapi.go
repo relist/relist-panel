@@ -146,7 +146,7 @@ func NewHandler(ctx context.Context, d Deps) (http.Handler, func()) {
 	migrationOptions := d.Migration
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", healthz)
-	authService := auth.New(db).WithVersion(d.Version).WithAccess(func(ctx context.Context, u auth.User) (any, error) {
+	authService := auth.New(db).WithVersion(d.Version).WithPasskeys(d.PanelDomain).WithAccess(func(ctx context.Context, u auth.User) (any, error) {
 		access, err := grants.Load(ctx, db, u.ID, u.IsAdmin)
 		if err != nil {
 			return nil, err

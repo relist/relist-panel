@@ -68,6 +68,11 @@ type Service struct {
 	bootSplash func(context.Context) (string, error)
 	// failedLogins caps the failed sign-ins one address records.
 	failedLogins *audit.Limiter
+	// rpID is the domain passkeys are made for (RELIST_DOMAIN); empty turns
+	// passkeys off (ADR-0055).
+	rpID string
+	// ceremonies holds the passkey prompts in flight.
+	ceremonies *ceremonyStore
 }
 
 // AllowSelfAuthenticated lets requests to the paths allow reports true for
@@ -148,6 +153,12 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/users/{id}/reset", s.resetUser)
 	mux.HandleFunc("GET /api/invites/{token}", s.showInvite)
 	mux.HandleFunc("POST /api/invites/{token}", s.acceptInvite)
+	mux.HandleFunc("POST /api/auth/passkey/login/options", s.passkeyLoginOptions)
+	mux.HandleFunc("POST /api/auth/passkey/login", s.passkeyLogin)
+	mux.HandleFunc("POST /api/auth/passkeys/options", s.passkeyRegisterOptions)
+	mux.HandleFunc("POST /api/auth/passkeys", s.passkeyRegister)
+	mux.HandleFunc("PATCH /api/auth/passkeys/{id}", s.renamePasskey)
+	mux.HandleFunc("DELETE /api/auth/passkeys/{id}", s.deletePasskey)
 }
 
 // Middleware protects every route except the health endpoint, auth endpoints,
@@ -202,6 +213,11 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request) {
 	// The version goes only to a signed-in User: told to anyone, it lets a
 	// scanner pick the panels that still have a known vulnerability.
 	body := map[string]any{"authenticated": authenticated}
+	// The domain passkeys work on, told to anyone: the Login page shows its
+	// passkey button only when it is served there.
+	if s.passkeysOn() {
+		body["passkeyRpId"] = s.rpID
+	}
 	if authenticated {
 		body["version"] = s.version
 		body["user"] = map[string]any{"id": user.ID, "email": user.Email, "isAdmin": user.IsAdmin, "isOwner": user.IsOwner(),
@@ -363,15 +379,15 @@ func (s *Service) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		if s.completeLogin(w, r, tx, account, sql.NullInt64{Int64: step, Valid: true}) {
-			event = loginOK(r, account)
+		if s.completeLogin(w, r, tx, account, sql.NullInt64{Int64: step, Valid: true}, sql.NullInt64{}) {
+			event = loginOK(r, account, map[string]any{"method": "password"})
 		}
 		return
 	}
 
 	// Two-factor is off: any code sent is ignored.
-	if s.completeLogin(w, r, tx, account, sql.NullInt64{}) {
-		event = loginOK(r, account)
+	if s.completeLogin(w, r, tx, account, sql.NullInt64{}, sql.NullInt64{}) {
+		event = loginOK(r, account, map[string]any{"method": "password"})
 	}
 }
 
@@ -396,10 +412,10 @@ func (s *Service) readLoginAccount(ctx context.Context, email string) (userRow, 
 }
 
 // completeLogin clears the failure counter, records the last accepted TOTP
-// step when a code was used, creates the session and writes the success
-// response. Every write shares the caller's transaction, so two requests
-// cannot both accept the same code.
-func (s *Service) completeLogin(w http.ResponseWriter, r *http.Request, tx *sql.Tx, account userRow, lastStep sql.NullInt64) bool {
+// step when a code was used, creates the session (tied to passkeyID when a
+// passkey signed in) and writes the success response. Every write shares the
+// caller's transaction, so two requests cannot both accept the same code.
+func (s *Service) completeLogin(w http.ResponseWriter, r *http.Request, tx *sql.Tx, account userRow, lastStep, passkeyID sql.NullInt64) bool {
 	if err := s.recordSuccess(r.Context(), tx, account.id); err != nil {
 		writeError(w, http.StatusInternalServerError, "authentication is temporarily unavailable")
 		return false
@@ -418,7 +434,7 @@ func (s *Service) completeLogin(w http.ResponseWriter, r *http.Request, tx *sql.
 		}
 	}
 
-	token, expiresAt, err := s.startSession(r.Context(), tx, account.id)
+	token, expiresAt, err := s.startSession(r.Context(), tx, account.id, passkeyID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not create a session")
 		return false
@@ -436,10 +452,11 @@ func (s *Service) completeLogin(w http.ResponseWriter, r *http.Request, tx *sql.
 	return true
 }
 
-// loginOK and loginFailed are a sign-in's events. failed carries the email
-// typed, never the password; reason is "locked", "code" or empty.
-func loginOK(r *http.Request, account userRow) *audit.Event {
-	return &audit.Event{Action: "auth.login", Outcome: audit.OutcomeOK, ActorUserID: account.id, Actor: account.email, IP: clientip.From(r)}
+// loginOK and loginFailed are a sign-in's events. ok carries how the User
+// signed in ("password" or "passkey"); failed carries the email typed, never
+// the password, and reason is "locked", "code", a passkey reason or empty.
+func loginOK(r *http.Request, account userRow, detail map[string]any) *audit.Event {
+	return &audit.Event{Action: "auth.login", Outcome: audit.OutcomeOK, ActorUserID: account.id, Actor: account.email, Detail: detail, IP: clientip.From(r)}
 }
 
 func loginFailed(r *http.Request, userID int64, actor, typed, reason string) *audit.Event {
@@ -638,7 +655,8 @@ func GeneratePassword() (string, error) {
 
 func publicPath(path string) bool {
 	switch path {
-	case "/healthz", "/api/auth/status", "/api/auth/login", "/api/auth/logout":
+	case "/healthz", "/api/auth/status", "/api/auth/login", "/api/auth/logout",
+		"/api/auth/passkey/login/options", "/api/auth/passkey/login":
 		return true
 	}
 	// An invite or reset link is how a User without a password gets one.

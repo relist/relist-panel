@@ -38,7 +38,7 @@ func TestOpenAndMigrateRefusesASchemaNewerThanTheBinary(t *testing.T) {
 	if !errors.Is(err, ErrSchemaAhead) {
 		t.Fatalf("error = %v, want ErrSchemaAhead", err)
 	}
-	for _, want := range []string{"60", "59"} {
+	for _, want := range []string{"61", "60"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q does not name version %s", err, want)
 		}
@@ -169,12 +169,12 @@ func TestUpgradeFrom17Boots(t *testing.T) {
 		t.Fatalf("project after upgrade = %q, %v", name, err)
 	}
 	version, err := SchemaVersion(t.Context(), db)
-	if err != nil || version != 59 {
-		t.Fatalf("SchemaVersion() = %d, %v, want 59", version, err)
+	if err != nil || version != 60 {
+		t.Fatalf("SchemaVersion() = %d, %v, want 60", version, err)
 	}
 	var recorded int
-	if err := db.QueryRow("SELECT COUNT(*) FROM migration_files").Scan(&recorded); err != nil || recorded != 59 {
-		t.Fatalf("migration_files rows = %d, %v, want 59 (backfilled)", recorded, err)
+	if err := db.QueryRow("SELECT COUNT(*) FROM migration_files").Scan(&recorded); err != nil || recorded != 60 {
+		t.Fatalf("migration_files rows = %d, %v, want 60 (backfilled)", recorded, err)
 	}
 }
 

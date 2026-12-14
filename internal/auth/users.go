@@ -22,6 +22,7 @@ type userView struct {
 	IsOwner          bool    `json:"isOwner"`
 	Status           string  `json:"status"`
 	TwoFactorEnabled bool    `json:"twoFactorEnabled"`
+	PasskeyCount     int64   `json:"passkeyCount"`
 	LastLoginAt      *string `json:"lastLoginAt"`
 	CreatedAt        string  `json:"createdAt"`
 }
@@ -32,7 +33,8 @@ type linkView struct {
 	Kind      string `json:"kind"`
 }
 
-const userColumns = "id, email, password_hash IS NULL, is_admin, disabled_at IS NOT NULL, totp_secret IS NOT NULL, last_login_at, created_at"
+const userColumns = "id, email, password_hash IS NULL, is_admin, disabled_at IS NOT NULL, totp_secret IS NOT NULL, " +
+	"(SELECT COUNT(*) FROM passkeys WHERE passkeys.user_id = users.id), last_login_at, created_at"
 
 type rowScanner interface{ Scan(...any) error }
 
@@ -43,7 +45,7 @@ func scanUserView(row rowScanner) (userView, error) {
 		lastLogin         sql.NullInt64
 		createdAt         int64
 	)
-	if err := row.Scan(&view.ID, &view.Email, &invited, &view.IsAdmin, &disabled, &view.TwoFactorEnabled, &lastLogin, &createdAt); err != nil {
+	if err := row.Scan(&view.ID, &view.Email, &invited, &view.IsAdmin, &disabled, &view.TwoFactorEnabled, &view.PasskeyCount, &lastLogin, &createdAt); err != nil {
 		return userView{}, err
 	}
 	view.IsOwner = view.ID == OwnerID

@@ -198,8 +198,12 @@ _Avoid_: Attachment, Mount.
 A time-based one-time code (TOTP) a User may require at sign-in, on top of their password. Opt-in from the Account page, per User. An admin's reset link also turns it off. Recovery is deliberately the host: `relist-panel reset-2fa`, run inside the panel container, clears it — anyone who can run that already owns the Docker host.
 _Avoid_: MFA, OTP (as the feature name), 2FA in code identifiers — use `twoFactor` / `totp`.
 
+**Passkey**:
+A key pair that signs a User in with their device's fingerprint, face or PIN, instead of the password and Two-factor code. The private key stays on the device or in a password manager; the panel keeps only the public key. A User may keep up to 20, added on the Account page, and each works only on the domain it was made for, `RELIST_DOMAIN`. Recovery that clears Two-factor removes them too (ADR-0055).
+_Avoid_: Security key (one kind of device that can hold a passkey), WebAuthn credential (in UI text).
+
 **User**:
-One person who signs in to the panel, with their own email, password and Two-factor. A User is **invited** (no password yet), **active** or **disabled** (signed out and refused at sign-in). A User who is not an Admin sees only the Projects and Environments their Grants reach, and does there what their Role allows (ADR-0031).
+One person who signs in to the panel, with their own email, password, Two-factor and Passkeys. A User is **invited** (no password yet), **active** or **disabled** (signed out and refused at sign-in). A User who is not an Admin sees only the Projects and Environments their Grants reach, and does there what their Role allows (ADR-0031).
 _Avoid_: Account (the Account page is where a User edits their own sign-in), Member, Operator (as the name for a person).
 
 **Owner**:

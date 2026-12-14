@@ -14,7 +14,8 @@ React frontend and a SQLite database.
 - Databases: Postgres, MySQL, MariaDB and Redis the panel runs for you, with
   a connection URL to paste into any Compose
 - Volume files, host monitoring, Docker cleanup and vulnerability scans (Trivy)
-- Two-factor sign-in, moving to a new server, and updating the panel itself
+- Two-factor and passkey sign-in, moving to a new server, and updating the
+  panel itself
 
 It is a personal project, built for one operator on one host: no multi-host,
 no teams. Use it at your own risk; see
@@ -26,8 +27,15 @@ are in [docs/adr](docs/adr).
 ## Security model
 
 The panel mounts the Docker socket, so signing in to it is the same as root on
-the host. Turn on two-factor sign-in, and if you can, reach the panel over a VPN
-or an SSH tunnel rather than the public internet. Report vulnerabilities
+the host. Turn on two-factor sign-in or add a passkey, and if you can, reach the
+panel over a VPN or an SSH tunnel rather than the public internet.
+
+A passkey signs you in with your phone's or computer's fingerprint, face or PIN,
+or a security key, with no password and no code; add them on the **Account**
+page. They work only when the panel is opened at its own domain,
+`https://<RELIST_DOMAIN>`: reached by IP or through the `127.0.0.1` port, the
+panel offers only the password. `reset-2fa` removes a User's passkeys along with
+two-factor. Report vulnerabilities
 privately: see [SECURITY.md](SECURITY.md).
 
 ### Users and roles
@@ -208,7 +216,7 @@ Override the defaults via environment variables (or the `.env` file next to
 - `RELIST_DATA_DIR` (default `/var/lib/relist-panel`) — bind-mounted at the
   **same path** on the host and inside the panel container, per ADR-0002
 - `RELIST_DOMAIN` (default `panel.localhost`) — the Host rule Traefik routes
-  to the panel on
+  to the panel on, and the domain passkeys are made for
 - `TRAEFIK_HTTP_PORT` (default `80`) — the host port Traefik's HTTP
   entrypoint is published on
 - `TRAEFIK_HTTPS_PORT` (default `443`) — the host port Traefik's HTTPS

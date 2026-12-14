@@ -24,10 +24,13 @@ type ResetResult struct {
 	Email           string
 	WasEnabled      bool
 	SessionsRevoked int64
+	// PasskeysRemoved is how many passkeys ResetTwoFactor deleted.
+	PasskeysRemoved int64
 }
 
 // ResetTwoFactor is the recovery path for a lost authenticator. It clears the
-// account's TOTP state and its sign-in lock, and revokes every session. All
+// account's TOTP state, its passkeys and its sign-in lock, and revokes every
+// session. All
 // writes share one transaction, so the reset is all-or-nothing. An empty
 // email selects the only account; with more than one it returns
 // ErrEmailRequired.
@@ -64,6 +67,15 @@ func ResetTwoFactor(ctx context.Context, db *sql.DB, email string) (ResetResult,
 		return ResetResult{}, err
 	}
 
+	removed, err := tx.ExecContext(ctx, "DELETE FROM passkeys WHERE user_id = ?", account.id)
+	if err != nil {
+		return ResetResult{}, err
+	}
+	passkeys, err := removed.RowsAffected()
+	if err != nil {
+		return ResetResult{}, err
+	}
+
 	if err := tx.Commit(); err != nil {
 		return ResetResult{}, err
 	}
@@ -72,6 +84,7 @@ func ResetTwoFactor(ctx context.Context, db *sql.DB, email string) (ResetResult,
 		Email:           account.email,
 		WasEnabled:      account.totpSecret.Valid,
 		SessionsRevoked: revoked,
+		PasskeysRemoved: passkeys,
 	}, nil
 }
 
