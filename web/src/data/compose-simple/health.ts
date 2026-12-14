@@ -86,10 +86,6 @@ export function readHealth(doc: Document.Parsed, service: string): Section<Healt
       return readOnly(`The health check has ${String(key)}, which only YAML mode shows · Edit in YAML`);
     }
   }
-  if (scalarValue(check.get('disable', true)) === true) {
-    return { kind: 'editable', value: { kind: 'off' } };
-  }
-
   const timing: HealthTiming = { interval: null, retries: null, startPeriod: null };
   for (const [key, field] of [['interval', 'interval'], ['start_period', 'startPeriod']] as const) {
     const node = check.get(key, true);
@@ -109,6 +105,11 @@ export function readHealth(doc: Document.Parsed, service: string): Section<Healt
       return readOnly('retries is not a whole number · Edit in YAML');
     }
     timing.retries = count;
+  }
+
+  // A disabled check is off, but the timings it shows still have to be ones the form can write back.
+  if (scalarValue(check.get('disable', true)) === true) {
+    return { kind: 'editable', value: { kind: 'off' } };
   }
 
   const test = check.get('test', true);
@@ -180,7 +181,9 @@ export function writeHealth(doc: Document.Parsed, service: string, next: Health)
   map.delete('disable');
 
   const command = next.kind === 'web' ? webCheckCommand(next.port, next.path) : next.command;
-  const currentCommand = current.kind === 'web' ? webCheckCommand(current.port, current.path) : current.kind === 'command' ? current.command : null;
+  // Compared with the test as written, so a disabled check keeps its test when it is turned on unchanged.
+  const written = readTest(map.get('test', true));
+  const currentCommand = 'command' in written ? written.command : null;
   if (command !== currentCommand) {
     map.set('test', newTest(doc, command));
   }

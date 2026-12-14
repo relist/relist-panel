@@ -98,6 +98,24 @@ describe('writeHealth', () => {
     expect(read(out)).toEqual({ kind: 'editable', value: { kind: 'command', command: 'true', timing: timing() } });
   });
 
+  it('turning on a disabled check keeps its test unless the command changes', () => {
+    const text = svc('    healthcheck:\n      disable: true\n      test: ["CMD", "pg_isready"]\n      interval: 5s\n');
+    expect(write(text, { kind: 'command', command: 'pg_isready', timing: timing({ interval: 5 }) })).toBe(
+      svc('    healthcheck:\n      test: ["CMD", "pg_isready"]\n      interval: 5s\n'),
+    );
+    const changed = write(text, { kind: 'command', command: 'true', timing: timing({ interval: 5 }) });
+    expect(changed).not.toContain('disable');
+    expect(changed).toContain('"true"');
+  });
+
+  it('writes onto a null healthcheck', () => {
+    const text = svc('    healthcheck:\n');
+    expect(write(text, { kind: 'command', command: 'true', timing: timing({ retries: 3 }) })).toBe(
+      svc('    healthcheck:\n      test: ["CMD-SHELL", "true"]\n      retries: 3\n'),
+    );
+    expect(write(text, { kind: 'off' })).toBe(svc(''));
+  });
+
   it('does not write a read-only health check', () => {
     expect(write(svc('    healthcheck:\n      test: NONE\n'), { kind: 'off' })).toBe(svc('    healthcheck:\n      test: NONE\n'));
   });
@@ -119,6 +137,12 @@ describe('readHealth', () => {
   it('reads no healthcheck and disable: true as off', () => {
     expect(read(svc(''))).toEqual({ kind: 'editable', value: { kind: 'off' } });
     expect(read(svc('    healthcheck:\n      disable: true\n'))).toEqual({ kind: 'editable', value: { kind: 'off' } });
+  });
+
+  it('validates the timings a disabled check shows', () => {
+    expect(read(svc('    healthcheck:\n      disable: true\n      interval: 1m30s\n')).kind).toBe('readOnly');
+    expect(read(svc('    healthcheck:\n      disable: true\n      retries: many\n')).kind).toBe('readOnly');
+    expect(read(svc('    healthcheck:\n      disable: true\n      interval: 30s\n'))).toEqual({ kind: 'editable', value: { kind: 'off' } });
   });
 
   it('is read-only for NONE, unknown keys, odd timings and shared services', () => {
