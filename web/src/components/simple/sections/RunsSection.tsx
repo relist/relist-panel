@@ -159,7 +159,7 @@ export function RunsSection({
       />
       {mode === 'image' ? (
         <Form.Item
-          help={switching === 'image' ? 'Type an image. Until then the file keeps building from Source.' : undefined}
+          help={switching === 'image' ? 'Type an image. Until then the file keeps building from Source.' : imageFlag ? 'Type an image' : undefined}
           label="Image"
           style={{ marginBottom: 0 }}
           validateStatus={imageFlag ? 'error' : undefined}

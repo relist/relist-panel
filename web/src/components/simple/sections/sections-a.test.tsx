@@ -204,6 +204,7 @@ describe('RunsSection', () => {
       const h = harness(text);
       render(<RunsSection {...h} doc={open(text)} onConnectSource={vi.fn()} service="web" source={source} />);
       expect(h.onInvalid).toHaveBeenCalledWith('image', true);
+      expect(screen.getByText('Type an image')).toBeTruthy();
     });
   });
 
