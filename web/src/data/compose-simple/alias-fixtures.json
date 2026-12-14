@@ -1,0 +1,93 @@
+[
+  {
+    "service": "api",
+    "compose": "Shop",
+    "environment": "production",
+    "project": "My SaaS",
+    "alias": "api.shop.production.my-saas.internal"
+  },
+  {
+    "service": "My_API",
+    "compose": "shop",
+    "environment": "prod",
+    "project": "p",
+    "alias": "my-api.shop.prod.p.internal"
+  },
+  {
+    "service": "--a--",
+    "compose": "shop",
+    "environment": "prod",
+    "project": "p",
+    "alias": "a.shop.prod.p.internal"
+  },
+  {
+    "service": "x",
+    "compose": "shop",
+    "environment": "prod",
+    "project": "p",
+    "alias": "x.shop.prod.p.internal"
+  },
+  {
+    "service": "ร้าน",
+    "compose": "shop",
+    "environment": "prod",
+    "project": "p",
+    "alias": null
+  },
+  {
+    "service": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "compose": "shop",
+    "environment": "prod",
+    "project": "p",
+    "alias": null
+  },
+  {
+    "service": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "compose": "shop",
+    "environment": "prod",
+    "project": "p",
+    "alias": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.shop.prod.p.internal"
+  },
+  {
+    "service": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "compose": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "environment": "ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "project": "ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "alias": null
+  },
+  {
+    "service": "web",
+    "compose": "ร้าน",
+    "environment": "prod",
+    "project": "p",
+    "alias": null
+  },
+  {
+    "service": "web",
+    "compose": "shop",
+    "environment": "!!!",
+    "project": "p",
+    "alias": null
+  },
+  {
+    "service": "web",
+    "compose": "shop",
+    "environment": "prod",
+    "project": "  X ",
+    "alias": "web.shop.prod.x.internal"
+  },
+  {
+    "service": "web",
+    "compose": "shop",
+    "environment": "prod",
+    "project": "pİ",
+    "alias": "web.shop.prod.pi.internal"
+  },
+  {
+    "service": "  ",
+    "compose": "shop",
+    "environment": "prod",
+    "project": "p",
+    "alias": null
+  }
+]
