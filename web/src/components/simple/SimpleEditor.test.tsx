@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import '../../test/dom-setup';
 
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Compose, ComposeSource, Environment, Project } from '../../data/types';
+import { useState } from 'react';
 import { SimpleEditor, type SimpleEditorProps } from './SimpleEditor';
 
 const panel = vi.hoisted(() => ({ loadDomains: vi.fn(), loadEffectiveVariables: vi.fn() }));
@@ -79,5 +80,65 @@ describe('SimpleEditor', () => {
     await user.paste('../bad');
     await user.click(screen.getByText('b'));
     expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('b');
+  });
+
+  function Harness({ initial, onDraft, ...props }: { initial: string; onDraft?(text: string): void } & Partial<SimpleEditorProps>) {
+    const [draft, setDraft] = useState(initial);
+    return (
+      <SimpleEditor
+        compose={compose}
+        draft={draft}
+        environment={{ id: 2, name: 'production' } as Environment}
+        onConnectSource={vi.fn()}
+        onOpenDomains={vi.fn()}
+        onOpenVariables={vi.fn()}
+        onOpenYaml={vi.fn()}
+        project={{ id: 1, name: 'my-saas' } as Project}
+        services={[]}
+        setDraft={(next) => {
+          onDraft?.(next);
+          setDraft(next);
+        }}
+        source={null}
+        {...props}
+      />
+    );
+  }
+
+  it('adds a Service and selects it', async () => {
+    const user = userEvent.setup();
+    let written = '';
+    render(<Harness initial={'services:\n  web:\n    image: nginx\n'} onDraft={(text) => (written = text)} />);
+    await user.click(screen.getByRole('button', { name: '+ Add a service' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByPlaceholderText('cache'), 'cache');
+    await user.type(within(dialog).getByPlaceholderText('nginx:1.27'), 'redis:7');
+    await user.click(within(dialog).getByLabelText('Other Composes'));
+    await user.click(within(dialog).getByText('Yes, in a named volume'));
+    await user.type(within(dialog).getByPlaceholderText('/data'), '/data');
+    await user.click(within(dialog).getByRole('button', { name: 'Add cache' }));
+    expect(written).toBe(
+      'services:\n  web:\n    image: nginx\n  cache:\n    image: redis:7\n    networks:\n      - relist-network\n    volumes:\n      - cache:/data\n    restart: unless-stopped\nvolumes:\n  cache:\n',
+    );
+    await waitFor(() => expect(document.querySelector('.ant-card-head-title')?.textContent).toContain('cache'));
+  });
+
+  it('deletes a Service and says what it left in depends_on', async () => {
+    const user = userEvent.setup();
+    let written = '';
+    render(
+      <Harness
+        initial={'services:\n  web:\n    image: nginx\n    depends_on:\n      - db\n  db:\n    image: postgres\n'}
+        onDraft={(text) => (written = text)}
+      />,
+    );
+    await user.click(screen.getByText('db'));
+    await user.click(screen.getByRole('button', { name: 'More for db' }));
+    await user.click(await screen.findByText('Delete'));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain('Delete db from docker-compose.yml?');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    expect(written).toBe('services:\n  web:\n    image: nginx\n');
+    expect(await screen.findByText('Also removed db from depends_on in web')).toBeTruthy();
   });
 });

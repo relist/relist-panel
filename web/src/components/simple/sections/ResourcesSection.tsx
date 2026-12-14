@@ -1,6 +1,7 @@
 import { Button, Flex, InputNumber, Select, Space, Typography } from 'antd';
 import { useState } from 'react';
 
+import { serviceMap } from '../../../data/compose-simple/document';
 import { readResources, writeCpus, writeMemory, writeStopGrace, type Field } from '../../../data/compose-simple/resources';
 import type { Memory } from '../../../data/compose-simple/units';
 import type { SectionProps } from '../SimpleEditor';
@@ -34,7 +35,8 @@ export function ResourcesSection({ apply, doc, onOpenYaml, service }: SectionPro
   // With no amount yet, the unit is only what the Select shows.
   const [unit, setUnit] = useState<Memory['unit']>(memory?.unit ?? 'MB');
   const shownUnit = memory?.unit ?? unit;
-  const open = (key: string) => () => onOpenYaml({ key, service });
+  // The key where the value lives: the Service's own, or deploy when it sits under deploy.resources.limits.
+  const open = (key: string) => () => onOpenYaml({ key: serviceMap(doc, service)?.has(key) ? key : 'deploy', service });
 
   return (
     <SectionBlock title="Resources">

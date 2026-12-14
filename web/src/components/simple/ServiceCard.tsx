@@ -1,4 +1,5 @@
-import { Card, Flex, Tag } from 'antd';
+import { EllipsisOutlined } from '@ant-design/icons';
+import { Button, Card, Dropdown, Flex, Tag } from 'antd';
 import type { Document } from 'yaml';
 
 import type { ComposeService, ComposeSource, Domain } from '../../data/types';
@@ -22,6 +23,7 @@ export function ServiceCard({
   fact,
   names,
   onConnectSource,
+  onDelete,
   onInvalid,
   onOpenDomains,
   onOpenVariables,
@@ -40,6 +42,7 @@ export function ServiceCard({
   fact?: ComposeService;
   names: { compose: string; environment: string; project: string };
   onConnectSource(): void;
+  onDelete(): void;
   onInvalid: SectionProps['onInvalid'];
   onOpenDomains(): void;
   onOpenVariables(): void;
@@ -52,6 +55,11 @@ export function ServiceCard({
   const base = { apply, doc, onInvalid, onOpenYaml, service };
   return (
     <Card
+      extra={
+        <Dropdown menu={{ items: [{ danger: true, key: 'delete', label: 'Delete', onClick: onDelete }] }} trigger={['click']}>
+          <Button aria-label={`More for ${service}`} icon={<EllipsisOutlined />} type="text" />
+        </Dropdown>
+      }
       title={
         <Flex align="center" gap={8}>
           <span>{service}</span>

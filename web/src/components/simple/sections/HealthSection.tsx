@@ -1,4 +1,4 @@
-import { Button, Flex, Input, InputNumber, Segmented, Space, Tag, Typography } from 'antd';
+import { Flex, Input, InputNumber, Segmented, Space, Tag, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 
 import { readHealth, webCheckCommand, writeHealth, type Health, type HealthTiming } from '../../../data/compose-simple/health';
@@ -80,6 +80,9 @@ export function HealthSection({
   // What the fields hold while it is not (yet) written.
   const [pending, setPending] = useState<Row | null>(null);
 
+  const invalidRef = useRef(onInvalid);
+  invalidRef.current = onInvalid;
+
   // A change in the file under the form (Discard, another edit) wins over what it holds.
   const currentKey = JSON.stringify(read.kind === 'editable' ? read.value : read.reason);
   const seen = useRef(currentKey);
@@ -91,8 +94,6 @@ export function HealthSection({
   }, [currentKey]);
 
   // Leaving the Service drops a pending bad value with it.
-  const invalidRef = useRef(onInvalid);
-  invalidRef.current = onInvalid;
   useEffect(() => () => invalidRef.current('health', false), []);
 
   const meta = (

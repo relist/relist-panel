@@ -1,9 +1,9 @@
-import { Alert, Button, Flex } from 'antd';
+import { Alert, Button, Flex, message, Modal } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import type { Document } from 'yaml';
 
 import { openCompose } from '../../data/compose-simple/document';
-import { serviceNames } from '../../data/compose-simple/services';
+import { addService, deleteService, serviceNames } from '../../data/compose-simple/services';
 import type { ComposePolicy } from '../../data/api';
 import { usePanel } from '../../data/store';
 import type {
@@ -15,6 +15,7 @@ import type {
   Project,
   ZeroDowntimeService,
 } from '../../data/types';
+import { AddServiceModal } from './AddServiceModal';
 import { ServiceCard } from './ServiceCard';
 import { ServiceList } from './ServiceList';
 import { TidyModal } from './TidyModal';
@@ -71,6 +72,7 @@ export function SimpleEditor({
   const opened = useMemo(() => openCompose(draft), [draft]);
   const { apply, cancelTidy, confirmTidy, tidy } = useSimpleDraft(draft, setDraft);
   const [picked, setPicked] = useState<string>();
+  const [adding, setAdding] = useState(false);
   const { loadDomains } = usePanel();
   const [domains, setDomains] = useState<{ composeId: number; payload?: ComposeDomains }>();
 
@@ -111,14 +113,29 @@ export function SimpleEditor({
   const domainsLoading = domains?.composeId !== composeId;
   const enabledDomains = (domains?.composeId === composeId ? domains.payload?.domains : undefined)?.filter((domain) => domain.enabled) ?? [];
 
+  const confirmDelete = (name: string) => {
+    Modal.confirm({
+      okButtonProps: { danger: true },
+      okText: 'Delete',
+      onOk: () => {
+        let cleaned: string[] = [];
+        const written = apply((d) => {
+          cleaned = deleteService(d, name).cleaned;
+        });
+        if (written && cleaned.length > 0) {
+          message.info(`Also removed ${name} from depends_on in ${cleaned.join(', ')}`);
+        }
+      },
+      title: `Delete ${name} from docker-compose.yml?`,
+    });
+  };
+
   return (
     <Flex gap={16} style={{ padding: 16 }}>
       <ServiceList
         facts={services}
         names={names}
-        onAdd={() => {
-          // Wired with the Add a service modal.
-        }}
+        onAdd={() => setAdding(true)}
         onSelect={setPicked}
         selected={selected}
       />
@@ -134,6 +151,7 @@ export function SimpleEditor({
             fact={services.find((fact) => fact.name === selected)}
             names={{ compose: compose.name, environment: environment.name, project: project.name }}
             onConnectSource={onConnectSource}
+            onDelete={() => confirmDelete(selected)}
             onInvalid={onInvalid ?? noInvalid}
             onOpenDomains={() => onOpenDomains(selected)}
             onOpenVariables={onOpenVariables}
@@ -144,6 +162,18 @@ export function SimpleEditor({
           />
         )}
       </div>
+      <AddServiceModal
+        existing={names}
+        onAdd={(input) => {
+          setAdding(false);
+          // Picked even when the tidy notice holds the edit: the Service is selected once it lands.
+          setPicked(input.name);
+          if (apply((d) => addService(d, input)) && input.reach === 'internet') onOpenDomains(input.name);
+        }}
+        onCancel={() => setAdding(false)}
+        open={adding}
+        source={source}
+      />
       {tidy && (
         <TidyModal
           after={tidy.after}
