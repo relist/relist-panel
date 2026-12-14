@@ -15,7 +15,24 @@ import type { Compose, ComposeSource } from '../data/types';
 import { ComposePage } from './ComposePage';
 
 // Monaco's workers need a browser; the Source card, modal, and controls remain real.
-vi.mock('../components/YamlEditor', () => ({ YamlEditor: () => null }));
+// The stand-in mounts like the editor does: it hands a fake editor to onMount once.
+const yamlEditor = vi.hoisted(() => ({
+  editor: { focus: () => undefined, revealLineInCenter: (_line: number) => undefined, setPosition: (_at: unknown) => undefined },
+  props: undefined as undefined | { decorations?: unknown; readOnly?: boolean; value: string },
+}));
+vi.mock('../components/YamlEditor', async () => {
+  const { useEffect } = await import('react');
+  return {
+    YamlEditor: (props: { decorations?: unknown; onMount?(editor: unknown): void; readOnly?: boolean; value: string }) => {
+      yamlEditor.props = props;
+      useEffect(() => {
+        props.onMount?.(yamlEditor.editor);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, []);
+      return <div data-testid="yaml-editor" />;
+    },
+  };
+});
 vi.mock('@xterm/xterm', () => ({ Terminal: vi.fn() }));
 
 function deferred<T>() {
@@ -437,6 +454,40 @@ describe('Editor mode', () => {
     await user.click(screen.getByText('YAML'));
     expect(localStorage.getItem('relist.composeEditorMode')).toBe('yaml');
     expect(screen.queryByText('Services · 1')).toBeNull();
+  });
+
+  it('opens a key from More in YAML on its line', async () => {
+    vi.spyOn(api, 'getSource').mockResolvedValue(null);
+    vi.spyOn(api, 'effectiveVariables').mockResolvedValue([]);
+    vi.mocked(api.listComposes).mockResolvedValue([
+      { ...compose(7), yamlContent: 'services:\n  api:\n    image: nginx\n    command: run\n' },
+      compose(8),
+    ]);
+    const reveal = vi.spyOn(yamlEditor.editor, 'revealLineInCenter');
+    const setPosition = vi.spyOn(yamlEditor.editor, 'setPosition');
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByText('1 settings only YAML mode shows'));
+    await user.click(screen.getByRole('button', { name: 'Open in YAML' }));
+    expect(await screen.findByTestId('yaml-editor')).toBeTruthy();
+    expect(reveal).toHaveBeenCalledWith(4);
+    expect(setPosition).toHaveBeenCalledWith({ column: 1, lineNumber: 4 });
+  });
+
+  it('shows a non-admin YAML even when Simple is the stored mode', async () => {
+    localStorage.setItem('relist.composeEditorMode', 'simple');
+    vi.mocked(api.authStatus).mockResolvedValue({
+      authenticated: true,
+      user: { id: 5, email: 'm@example.com', isAdmin: false, isOwner: false },
+      access: { projects: [{ id: 1, role: null, environments: [{ id: 2, role: 'editor' }] }] },
+    });
+    vi.spyOn(api, 'getSource').mockResolvedValue(null);
+    renderPage();
+    await screen.findByRole('heading', { name: 'Compose 7' });
+    expect(await screen.findByTestId('yaml-editor')).toBeTruthy();
+    expect(yamlEditor.props?.readOnly).toBe(true);
+    expect(screen.queryByText('Services · 1')).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Simple' })).toBeNull();
   });
 
   it('shows a non-admin no Simple control', async () => {

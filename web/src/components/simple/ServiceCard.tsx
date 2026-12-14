@@ -78,8 +78,8 @@ export function ServiceCard({
         {violations.length > 0 && (
           <Alert
             showIcon
-            title={violations.map((message) => (
-              <div key={message}>{message}</div>
+            title={violations.map((message, index) => (
+              <div key={`${index}:${message}`}>{message}</div>
             ))}
             type="warning"
           />

@@ -1,11 +1,11 @@
-import { Alert, Button, Flex, message, Modal } from 'antd';
+import { Alert, App, Button, Flex } from 'antd';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Document } from 'yaml';
 
-import { openCompose } from '../../data/compose-simple/document';
-import { addService, deleteBlockedBy, deleteService, serviceNames } from '../../data/compose-simple/services';
 import type { ComposePolicy } from '../../data/api';
 import { violationsByService } from '../../data/compose-simple/attention';
+import { openCompose } from '../../data/compose-simple/document';
+import { addService, deleteBlockedBy, deleteService, serviceNames } from '../../data/compose-simple/services';
 import { usePanel } from '../../data/store';
 import type {
   Compose,
@@ -66,14 +66,12 @@ export function SimpleEditor({
   source,
   zeroDowntime,
 }: SimpleEditorProps) {
+  const { message, modal } = App.useApp();
   const opened = useMemo(() => openCompose(draft), [draft]);
-  const { apply, cancelTidy, confirmTidy, held, tidy } = useSimpleDraft(draft, setDraft);
+  // When a tidy notice closes without writing, `cancelled` grows and the Card remounts, so no field keeps input that was never written.
+  const { apply, cancelTidy, cancelled, confirmTidy, tidy } = useSimpleDraft(draft, setDraft);
   const [picked, setPicked] = useState<string>();
   const [adding, setAdding] = useState(false);
-  // The name of an add the tidy notice is holding; picked once it lands, forgotten if cancelled.
-  const [heldPick, setHeldPick] = useState<string>();
-  // Bumped when the tidy notice is cancelled: the Card remounts, so no field keeps input that was never written.
-  const [cancelled, setCancelled] = useState(0);
   // Fields holding input that is not applied, per Service; each section reports its own.
   const [invalid, setInvalid] = useState<Map<string, Set<string>>>(new Map());
   const reportInvalid = useCallback((service: string, field: string, flagged: boolean) => {
@@ -88,6 +86,14 @@ export function SimpleEditor({
       return next;
     });
   }, []);
+  const names = useMemo(() => (opened.ok ? serviceNames(opened.doc) : []), [opened]);
+  const selected = picked !== undefined && names.includes(picked) ? picked : names[0];
+  const reportSelectedInvalid = useCallback(
+    (field: string, flagged: boolean) => {
+      if (selected !== undefined) reportInvalid(selected, field, flagged);
+    },
+    [reportInvalid, selected],
+  );
   const { loadDomains } = usePanel();
   const [domains, setDomains] = useState<{ composeId: number; payload?: ComposeDomains }>();
 
@@ -123,26 +129,28 @@ export function SimpleEditor({
     );
   }
 
-  const names = serviceNames(opened.doc);
   const violations = violationsByService(policy);
   // A Service that is gone takes its flags with it.
   const toCheck = new Map(names.map((name) => [name, (violations.get(name)?.length ?? 0) + (invalid.get(name)?.size ?? 0)]));
-  const selected = picked !== undefined && names.includes(picked) ? picked : names[0];
   const domainsLoading = domains?.composeId !== composeId;
   const enabledDomains = (domains?.composeId === composeId ? domains.payload?.domains : undefined)?.filter((domain) => domain.enabled) ?? [];
 
   const confirmDelete = (name: string) => {
-    Modal.confirm({
+    void modal.confirm({
       okButtonProps: { danger: true },
       okText: 'Delete',
       onOk: () => {
         let cleaned: string[] = [];
-        const written = apply((d) => {
-          cleaned = deleteService(d, name).cleaned;
-        });
-        if (written && cleaned.length > 0) {
-          message.info(`Also removed ${name} from depends_on in ${cleaned.join(', ')}`);
-        }
+        apply(
+          (d) => {
+            cleaned = deleteService(d, name).cleaned;
+          },
+          {
+            onWritten: () => {
+              if (cleaned.length > 0) void message.info(`Also removed ${name} from depends_on in ${cleaned.join(', ')}`);
+            },
+          },
+        );
       },
       title: `Delete ${name} from docker-compose.yml?`,
     });
@@ -172,7 +180,7 @@ export function SimpleEditor({
             onConnectSource={onConnectSource}
             deleteBlocked={deleteBlockedBy(opened.doc, selected)}
             onDelete={() => confirmDelete(selected)}
-            onInvalid={(field, flagged) => reportInvalid(selected, field, flagged)}
+            onInvalid={reportSelectedInvalid}
             onOpenDomains={() => onOpenDomains(selected)}
             onOpenVariables={onOpenVariables}
             onOpenYaml={onOpenYaml}
@@ -187,12 +195,12 @@ export function SimpleEditor({
         existing={names}
         onAdd={(input) => {
           setAdding(false);
-          if (apply((d) => addService(d, input))) {
-            setPicked(input.name);
-            if (input.reach === 'internet') onOpenDomains(input.name);
-          } else if (held()) {
-            setHeldPick(input.name);
-          }
+          apply((d) => addService(d, input), {
+            onWritten: () => {
+              setPicked(input.name);
+              if (input.reach === 'internet') onOpenDomains(input.name);
+            },
+          });
         }}
         onCancel={() => setAdding(false)}
         open={adding}
@@ -203,16 +211,8 @@ export function SimpleEditor({
           after={tidy.after}
           before={tidy.before}
           lines={tidy.lines}
-          onCancel={() => {
-            setHeldPick(undefined);
-            setCancelled((count) => count + 1);
-            cancelTidy();
-          }}
-          onConfirm={() => {
-            if (heldPick !== undefined) setPicked(heldPick);
-            setHeldPick(undefined);
-            confirmTidy();
-          }}
+          onCancel={cancelTidy}
+          onConfirm={confirmTidy}
           open
         />
       )}

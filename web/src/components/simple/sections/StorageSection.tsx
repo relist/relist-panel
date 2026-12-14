@@ -1,4 +1,4 @@
-import { Button, Flex, Input, Modal, Select, Typography } from 'antd';
+import { App, Button, Flex, Input, Select, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 
 import {
@@ -10,8 +10,8 @@ import {
   setMount,
   type Mount,
 } from '../../../data/compose-simple/storage';
-import type { Edit } from '../useSimpleDraft';
 import type { SectionProps } from '../SimpleEditor';
+import type { Edit } from '../useSimpleDraft';
 import { ReadOnlyNote, SectionBlock } from './SectionBlock';
 
 type Writable = Exclude<Mount, { kind: 'other' }>;
@@ -79,24 +79,20 @@ function MountRow({
     invalidRef.current(false);
   }, [mountKey]);
 
+  // Only input that is empty or wrong is flagged, not a valid row the tidy notice is holding.
   const commit = (next: RowDraft) => {
-    if (!complete(next)) {
-      setPending(next);
-      onInvalid(true);
-      return;
-    }
-    if (onChange(next)) {
+    onInvalid(!complete(next));
+    if (complete(next) && onChange(next)) {
       setPending(null);
-      onInvalid(false);
     } else {
       setPending(next);
-      onInvalid(true);
     }
   };
 
   const type = (patch: Partial<RowDraft>) => {
-    setPending({ ...row, ...patch });
-    onInvalid(true);
+    const next = { ...row, ...patch };
+    setPending(next);
+    onInvalid(!complete(next));
   };
 
   const changeKind = (kind: RowDraft['kind']) => {
@@ -151,6 +147,7 @@ function MountRow({
 }
 
 export function StorageSection({ apply, doc, onInvalid, onOpenYaml, service }: SectionProps) {
+  const { modal } = App.useApp();
   const storage = readStorage(doc, service);
   const [adding, setAdding] = useState(false);
   // Rows keep their typing in their own state, so a removal restarts them.
@@ -168,8 +165,7 @@ export function StorageSection({ apply, doc, onInvalid, onOpenYaml, service }: S
 
   const alsoRemove = (lastUseOf: string | null) => {
     if (lastUseOf === null) return;
-    Modal.confirm({
-      content: undefined,
+    void modal.confirm({
       onOk: () => apply((d) => removeTopVolume(d, lastUseOf)),
       title: `Also remove the volume ${lastUseOf} from the file?`,
     });

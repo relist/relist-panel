@@ -1,15 +1,15 @@
 // @vitest-environment jsdom
 import '../../../test/dom-setup';
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { render as renderBare, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { App } from 'antd';
+import type { ReactElement } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseDocument, type Document } from 'yaml';
-import { Modal } from 'antd';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { applyEdit, openCompose } from '../../../data/compose-simple/document';
-import type { Domain, EffectiveVariable } from '../../../data/types';
-import type { ComposeSource } from '../../../data/types';
+import type { ComposeSource, Domain, EffectiveVariable } from '../../../data/types';
 import { EnvironmentSection } from './EnvironmentSection';
 import { ReachSection } from './ReachSection';
 import { RunsSection } from './RunsSection';
@@ -17,6 +17,9 @@ import { StorageSection } from './StorageSection';
 
 const panel = vi.hoisted(() => ({ loadEffectiveVariables: vi.fn() }));
 vi.mock('../../../data/store', () => ({ usePanel: () => panel }));
+
+// Sections take their confirms and messages from App.useApp().
+const render = (ui: ReactElement) => renderBare(ui, { wrapper: App });
 
 const source = { repoUrl: 'https://github.com/acme/shop.git', sparsePaths: [] } as unknown as ComposeSource;
 const names = { compose: 'shop', environment: 'production', project: 'my-saas' };
@@ -37,12 +40,6 @@ function harness(text: string, written = true) {
   });
   return { apply, onInvalid: vi.fn(), onOpenYaml: vi.fn(), texts };
 }
-
-// A closed confirm lingers in jsdom (its leave animation never ends); drop it.
-afterEach(() => {
-  Modal.destroyAll();
-  document.querySelectorAll('.ant-modal-root, .ant-modal-confirm').forEach((node) => node.remove());
-});
 
 beforeEach(() => {
   panel.loadEffectiveVariables.mockReset().mockResolvedValue([]);
@@ -307,7 +304,7 @@ describe('StorageSection', () => {
     expect(parseDocument(h.texts.at(-1)!).has('volumes')).toBe(false);
   });
 
-  it('drops the flag when a held commit is later confirmed, and on an external change', async () => {
+  it('does not flag a valid row the tidy notice is holding, and follows the file when it changes', async () => {
     const user = userEvent.setup();
     const text = 'services:\n  web:\n    volumes:\n      - /srv/a:/data\n';
     const h = harness(text, false);
@@ -316,18 +313,32 @@ describe('StorageSection', () => {
     await user.clear(source);
     await user.type(source, '/srv/b');
     await user.tab();
-    expect(h.onInvalid).toHaveBeenLastCalledWith('storage-0', true);
+    expect(h.apply).toHaveBeenCalled();
+    expect(h.onInvalid).toHaveBeenLastCalledWith('storage-0', false);
+    expect((screen.getAllByRole('textbox')[0] as HTMLInputElement).value).toBe('/srv/b');
     // The held edit lands: the document now holds the pending value.
     const confirmed = 'services:\n  web:\n    volumes:\n      - /srv/b:/data\n';
     rerender(<StorageSection {...h} doc={open(confirmed)} service="web" />);
-    expect(h.onInvalid).toHaveBeenLastCalledWith('storage-0', false);
     expect((screen.getAllByRole('textbox')[0] as HTMLInputElement).value).toBe('/srv/b');
-    // Typing again, then Discard changes the row under the form.
-    await user.type(screen.getAllByRole('textbox')[0], 'x');
+    // Input that is wrong is flagged; Discard changes the row under the form and drops it with its flag.
+    await user.clear(screen.getAllByRole('textbox')[0]);
+    await user.type(screen.getAllByRole('textbox')[0], 'srv');
     await user.tab();
     expect(h.onInvalid).toHaveBeenLastCalledWith('storage-0', true);
     rerender(<StorageSection {...h} doc={open(text)} service="web" />);
     expect(h.onInvalid).toHaveBeenLastCalledWith('storage-0', false);
     expect((screen.getAllByRole('textbox')[0] as HTMLInputElement).value).toBe('/srv/a');
+  });
+
+  it('flags a row while a field is empty or wrong, not while it is fine', async () => {
+    const user = userEvent.setup();
+    const text = 'services:\n  web:\n    volumes:\n      - /srv/a:/data\n';
+    const h = harness(text);
+    render(<StorageSection {...h} doc={open(text)} service="web" />);
+    const target = screen.getAllByRole('textbox')[1];
+    await user.type(target, 'x');
+    expect(h.onInvalid).not.toHaveBeenCalledWith('storage-0', true);
+    await user.clear(target);
+    expect(h.onInvalid).toHaveBeenLastCalledWith('storage-0', true);
   });
 });

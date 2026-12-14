@@ -42,7 +42,7 @@ import {
   theme,
 } from 'antd';
 import type { MenuProps } from 'antd';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import useSWR from 'swr';
@@ -389,7 +389,10 @@ export function ComposePage() {
   // Open in YAML: the YAML editor mounts fresh after the switch, and onMount
   // moves its cursor to the target's line, then forgets the target.
   const draftRef = useRef(draft);
-  draftRef.current = draft;
+  // Before the editor's own effects run, so its onMount reads this draft.
+  useLayoutEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
   const revealTarget = useCallback(() => {
     const at = yamlTargetRef.current;
     const editor = yamlEditorRef.current;
