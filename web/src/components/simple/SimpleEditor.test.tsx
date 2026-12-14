@@ -180,4 +180,30 @@ describe('SimpleEditor', () => {
     await user.click(within(tidy).getByRole('button', { name: 'Cancel' }));
     expect(document.querySelector('.ant-card-head-title')?.textContent).toContain('db');
   });
+
+  it('shows a policy note on its Service and in its Card', async () => {
+    const user = userEvent.setup();
+    renderEditor('services:\n  web:\n    image: nginx\n  db:\n    image: x\n', {
+      policy: {
+        approved: false,
+        configHash: null,
+        violations: [{ message: 'bind /srv is outside the allowed roots', service: 'web' }],
+      } as unknown as SimpleEditorProps['policy'],
+    });
+    expect(screen.getAllByText('1 to check')).toHaveLength(1);
+    expect(screen.getByText('bind /srv is outside the allowed roots')).toBeTruthy();
+    await user.click(screen.getByText('db'));
+    expect(screen.queryByText('bind /srv is outside the allowed roots')).toBeNull();
+    expect(screen.getAllByText('1 to check')).toHaveLength(1);
+  });
+
+  it('counts a bad folder on its Service', async () => {
+    const user = userEvent.setup();
+    const source = { repoUrl: 'https://github.com/acme/shop.git', sparsePaths: [] } as unknown as ComposeSource;
+    renderEditor('services:\n  api:\n    build: ./src/api\n', { source });
+    expect(screen.queryByText('1 to check')).toBeNull();
+    await user.clear(screen.getByRole('textbox'));
+    await user.paste('../bad');
+    expect(await screen.findByText('1 to check')).toBeTruthy();
+  });
 });

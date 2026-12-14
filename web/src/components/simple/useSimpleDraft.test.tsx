@@ -52,6 +52,25 @@ describe('useSimpleDraft', () => {
     expect(written).toBe(false);
   });
 
+  it('reports held only when the tidy notice is holding the edit', () => {
+    const setDraft = vi.fn();
+    const held = renderHook(() => useSimpleDraft(UNTIDY, setDraft));
+    act(() => {
+      held.result.current.apply((doc) => doc.setIn(['services', 'a', 'image'], 'caddy'));
+    });
+    expect(held.result.current.held()).toBe(true);
+    const closed = renderHook(() => useSimpleDraft('services: [', setDraft));
+    act(() => {
+      closed.result.current.apply((doc) => doc.setIn(['a'], 1));
+    });
+    expect(closed.result.current.held()).toBe(false);
+    const clean = renderHook(() => useSimpleDraft(FOUR_SPACE, setDraft));
+    act(() => {
+      clean.result.current.apply((doc) => doc.setIn(['services', 'web', 'image'], 'caddy'));
+    });
+    expect(clean.result.current.held()).toBe(false);
+  });
+
   it('writes the tidied text with the edit once on confirm', () => {
     const setDraft = vi.fn();
     const { result } = renderHook(() => useSimpleDraft(UNTIDY, setDraft));

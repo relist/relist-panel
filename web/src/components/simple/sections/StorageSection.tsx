@@ -67,6 +67,18 @@ function MountRow({
   invalidRef.current = onInvalid;
   useEffect(() => () => invalidRef.current(false), []);
 
+  // A change in the row's own document value (a held commit confirmed, Discard,
+  // another edit) wins over what the fields hold, and its flag goes with it.
+  const mountKey = mount === null ? null : JSON.stringify(mount);
+  const seen = useRef(mountKey);
+  useEffect(() => {
+    if (seen.current === mountKey) return;
+    seen.current = mountKey;
+    if (mountKey === null) return;
+    setPending(null);
+    invalidRef.current(false);
+  }, [mountKey]);
+
   const commit = (next: RowDraft) => {
     if (!complete(next)) {
       setPending(next);

@@ -1,10 +1,11 @@
 import { Alert, Button, Flex, message, Modal } from 'antd';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Document } from 'yaml';
 
 import { openCompose } from '../../data/compose-simple/document';
 import { addService, deleteBlockedBy, deleteService, serviceNames } from '../../data/compose-simple/services';
 import type { ComposePolicy } from '../../data/api';
+import { violationsByService } from '../../data/compose-simple/attention';
 import { usePanel } from '../../data/store';
 import type {
   Compose,
@@ -37,8 +38,6 @@ export type SimpleEditorProps = {
   onOpenYaml(at?: OpenYamlAt): void;
   onOpenDomains(service: string): void;
   onOpenVariables(): void;
-  /** Told when a field holds input that is not applied, and when it stops. */
-  onInvalid?(field: string, invalid: boolean): void;
 };
 
 /** Every section component takes these. */
@@ -51,18 +50,16 @@ export type SectionProps = {
   onInvalid(field: string, invalid: boolean): void;
 };
 
-const noInvalid = () => {};
-
 /** The form over docker-compose.yml: the file's Services on the left, the selected one's Card beside them. */
 export function SimpleEditor({
   compose,
   draft,
   environment,
   onConnectSource,
-  onInvalid,
   onOpenDomains,
   onOpenVariables,
   onOpenYaml,
+  policy,
   project,
   services,
   setDraft,
@@ -70,11 +67,25 @@ export function SimpleEditor({
   zeroDowntime,
 }: SimpleEditorProps) {
   const opened = useMemo(() => openCompose(draft), [draft]);
-  const { apply, cancelTidy, confirmTidy, tidy } = useSimpleDraft(draft, setDraft);
+  const { apply, cancelTidy, confirmTidy, held, tidy } = useSimpleDraft(draft, setDraft);
   const [picked, setPicked] = useState<string>();
   const [adding, setAdding] = useState(false);
   // The name of an add the tidy notice is holding; picked once it lands, forgotten if cancelled.
   const [heldPick, setHeldPick] = useState<string>();
+  // Fields holding input that is not applied, per Service; each section reports its own.
+  const [invalid, setInvalid] = useState<Map<string, Set<string>>>(new Map());
+  const reportInvalid = useCallback((service: string, field: string, flagged: boolean) => {
+    setInvalid((current) => {
+      if ((current.get(service)?.has(field) ?? false) === flagged) return current;
+      const next = new Map(current);
+      const fields = new Set(current.get(service));
+      if (flagged) fields.add(field);
+      else fields.delete(field);
+      if (fields.size === 0) next.delete(service);
+      else next.set(service, fields);
+      return next;
+    });
+  }, []);
   const { loadDomains } = usePanel();
   const [domains, setDomains] = useState<{ composeId: number; payload?: ComposeDomains }>();
 
@@ -111,6 +122,9 @@ export function SimpleEditor({
   }
 
   const names = serviceNames(opened.doc);
+  const violations = violationsByService(policy);
+  // A Service that is gone takes its flags with it.
+  const toCheck = new Map(names.map((name) => [name, (violations.get(name)?.length ?? 0) + (invalid.get(name)?.size ?? 0)]));
   const selected = picked !== undefined && names.includes(picked) ? picked : names[0];
   const domainsLoading = domains?.composeId !== composeId;
   const enabledDomains = (domains?.composeId === composeId ? domains.payload?.domains : undefined)?.filter((domain) => domain.enabled) ?? [];
@@ -137,6 +151,7 @@ export function SimpleEditor({
       <ServiceList
         facts={services}
         names={names}
+        toCheck={toCheck}
         onAdd={() => setAdding(true)}
         onSelect={setPicked}
         selected={selected}
@@ -155,11 +170,12 @@ export function SimpleEditor({
             onConnectSource={onConnectSource}
             deleteBlocked={deleteBlockedBy(opened.doc, selected)}
             onDelete={() => confirmDelete(selected)}
-            onInvalid={onInvalid ?? noInvalid}
+            onInvalid={(field, flagged) => reportInvalid(selected, field, flagged)}
             onOpenDomains={() => onOpenDomains(selected)}
             onOpenVariables={onOpenVariables}
             onOpenYaml={onOpenYaml}
             service={selected}
+            violations={violations.get(selected) ?? []}
             source={source}
             zeroDowntime={zeroDowntime?.find((entry) => entry.service === selected)?.enabled ?? false}
           />
@@ -172,7 +188,7 @@ export function SimpleEditor({
           if (apply((d) => addService(d, input))) {
             setPicked(input.name);
             if (input.reach === 'internet') onOpenDomains(input.name);
-          } else {
+          } else if (held()) {
             setHeldPick(input.name);
           }
         }}

@@ -21,6 +21,8 @@ export function useSimpleDraft(draft: string, setDraft: (next: string) => void) 
   const latest = useRef(draft);
   latest.current = draft;
   const [tidy, setTidy] = useState<Tidy | null>(null);
+  // Whether the last apply left its edit waiting behind the tidy notice.
+  const heldRef = useRef(false);
 
   const apply = useCallback(
     (edit: Edit): boolean => {
@@ -32,12 +34,14 @@ export function useSimpleDraft(draft: string, setDraft: (next: string) => void) 
       }
 
       function applyNow(): boolean {
+      heldRef.current = false;
       const before = latest.current;
       // Simple mode is not shown for text that does not open, so there is nothing to edit.
       if (!openCompose(before).ok) return false;
       const preview = tidyPreview(before);
       if (preview) {
         setTidy({ after: applyEdit(preview.tidied, edit), before, lines: preview.lines });
+        heldRef.current = true;
         return false;
       }
       const next = applyEdit(before, edit);
@@ -58,5 +62,7 @@ export function useSimpleDraft(draft: string, setDraft: (next: string) => void) 
 
   const cancelTidy = useCallback(() => setTidy(null), []);
 
-  return { apply, cancelTidy, confirmTidy, tidy };
+  const held = useCallback(() => heldRef.current, []);
+
+  return { apply, cancelTidy, confirmTidy, held, tidy };
 }

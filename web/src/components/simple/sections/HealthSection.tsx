@@ -123,14 +123,16 @@ export function HealthSection({
       onInvalid('health', false);
       return;
     }
+    // Held behind the tidy notice, or not applied: only input that is wrong is flagged.
     setPending(next);
-    onInvalid('health', true);
+    onInvalid('health', health === null);
   };
 
   // Typing is held until blur or Enter, so one edit is one rewrite.
   const type = (patch: Partial<Row>) => {
-    setPending({ ...row, ...patch });
-    onInvalid('health', true);
+    const next = { ...row, ...patch };
+    setPending(next);
+    onInvalid('health', build(next) === null);
   };
 
   const settle = () => {

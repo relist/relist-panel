@@ -1,4 +1,4 @@
-import { Badge, Button, ConfigProvider, Menu } from 'antd';
+import { Badge, Button, ConfigProvider, Flex, Menu, Tag } from 'antd';
 import type { BadgeProps } from 'antd';
 
 import type { ComposeService } from '../../data/types';
@@ -21,12 +21,15 @@ export function ServiceList({
   onAdd,
   onSelect,
   selected,
+  toCheck,
 }: {
   facts: ComposeService[];
   names: string[];
   onAdd(): void;
   onSelect(name: string): void;
   selected: string | undefined;
+  /** Notes and field errors per Service. */
+  toCheck: Map<string, number>;
 }) {
   return (
     <div style={{ width: 240 }}>
@@ -36,11 +39,15 @@ export function ServiceList({
             {
               children: names.map((name) => {
                 const fact = facts.find((candidate) => candidate.name === name);
+                const count = toCheck.get(name) ?? 0;
                 return {
                   key: name,
                   label: (
                     <div style={{ lineHeight: 1.4 }}>
-                      <div>{name}</div>
+                      <Flex align="center" gap={8}>
+                        <span>{name}</span>
+                        {count > 0 && <Tag color="warning">{`${count} to check`}</Tag>}
+                      </Flex>
                       <div style={{ fontSize: 12 }}>
                         {fact ? <Badge status={badgeStatus(fact)} text={factsText(fact)} /> : <Badge status="default" text="Not deployed" />}
                       </div>

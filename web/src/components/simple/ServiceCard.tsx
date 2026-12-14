@@ -1,5 +1,5 @@
 import { EllipsisOutlined } from '@ant-design/icons';
-import { Button, Card, Dropdown, Flex, Tag, Tooltip } from 'antd';
+import { Alert, Button, Card, Dropdown, Flex, Tag, Tooltip } from 'antd';
 import type { Document } from 'yaml';
 
 import type { ComposeService, ComposeSource, Domain } from '../../data/types';
@@ -31,6 +31,7 @@ export function ServiceCard({
   onOpenYaml,
   service,
   source,
+  violations,
   zeroDowntime,
 }: {
   apply: SectionProps['apply'];
@@ -52,6 +53,8 @@ export function ServiceCard({
   onOpenYaml(at: OpenYamlAt): void;
   service: string;
   source: ComposeSource | null;
+  /** The policy's notes for this Service, shown as they are. */
+  violations: string[];
   zeroDowntime: boolean;
 }) {
   // Each section takes what it needs from the same base.
@@ -72,6 +75,15 @@ export function ServiceCard({
       }
     >
       <Flex gap={16} vertical>
+        {violations.length > 0 && (
+          <Alert
+            showIcon
+            title={violations.map((message) => (
+              <div key={message}>{message}</div>
+            ))}
+            type="warning"
+          />
+        )}
         <RunsSection {...base} onConnectSource={onConnectSource} source={source} />
         <ReachSection {...base} domainsLoading={domainsLoading} enabledDomains={enabledDomains} names={names} onOpenDomains={onOpenDomains} />
         <EnvironmentSection composeId={composeId} onOpenVariables={onOpenVariables} service={service} />

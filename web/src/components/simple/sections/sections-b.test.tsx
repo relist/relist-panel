@@ -85,6 +85,17 @@ describe('HealthSection', () => {
     expect(h.apply).not.toHaveBeenCalled();
   });
 
+  it('does not flag a valid check the tidy notice is holding', async () => {
+    const user = userEvent.setup();
+    const h = { ...harness(plain), apply: vi.fn(() => false) };
+    render(<HealthSection {...h} doc={open(plain)} health={null} service="web" zeroDowntimeOn={false} />);
+    await user.click(screen.getByText('Command'));
+    expect(h.onInvalid).toHaveBeenLastCalledWith('health', true);
+    await user.type(screen.getByRole('textbox', { name: 'Command' }), 'true{Enter}');
+    expect(h.apply).toHaveBeenCalled();
+    expect(h.onInvalid).toHaveBeenLastCalledWith('health', false);
+  });
+
   it('shows the last check', () => {
     render(<HealthSection {...harness(plain)} doc={open(plain)} health="healthy" service="web" zeroDowntimeOn={false} />);
     expect(screen.getByText('Last check: healthy')).toBeTruthy();

@@ -265,4 +265,28 @@ describe('StorageSection', () => {
     expect(h.texts.at(-1)).not.toContain('data:\n');
     expect(parseDocument(h.texts.at(-1)!).has('volumes')).toBe(false);
   });
+
+  it('drops the flag when a held commit is later confirmed, and on an external change', async () => {
+    const user = userEvent.setup();
+    const text = 'services:\n  web:\n    volumes:\n      - /srv/a:/data\n';
+    const h = harness(text, false);
+    const { rerender } = render(<StorageSection {...h} doc={open(text)} service="web" />);
+    const source = screen.getAllByRole('textbox')[0] as HTMLInputElement;
+    await user.clear(source);
+    await user.type(source, '/srv/b');
+    await user.tab();
+    expect(h.onInvalid).toHaveBeenLastCalledWith('storage-0', true);
+    // The held edit lands: the document now holds the pending value.
+    const confirmed = 'services:\n  web:\n    volumes:\n      - /srv/b:/data\n';
+    rerender(<StorageSection {...h} doc={open(confirmed)} service="web" />);
+    expect(h.onInvalid).toHaveBeenLastCalledWith('storage-0', false);
+    expect((screen.getAllByRole('textbox')[0] as HTMLInputElement).value).toBe('/srv/b');
+    // Typing again, then Discard changes the row under the form.
+    await user.type(screen.getAllByRole('textbox')[0], 'x');
+    await user.tab();
+    expect(h.onInvalid).toHaveBeenLastCalledWith('storage-0', true);
+    rerender(<StorageSection {...h} doc={open(text)} service="web" />);
+    expect(h.onInvalid).toHaveBeenLastCalledWith('storage-0', false);
+    expect((screen.getAllByRole('textbox')[0] as HTMLInputElement).value).toBe('/srv/a');
+  });
 });
