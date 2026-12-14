@@ -1,6 +1,6 @@
 import { isScalar, Scalar, type Document } from 'yaml';
 
-import { ownedValue, serviceMap, type Section } from './document';
+import { ownedValue, rawText, serviceMap, type Section } from './document';
 
 export type Restart = 'no' | 'always' | 'on-failure' | 'unless-stopped';
 
@@ -19,8 +19,8 @@ export function readRestart(doc: Document.Parsed, service: string): Section<Rest
   if (typeof value === 'string' && POLICIES.includes(value)) {
     return { kind: 'editable', value: value as Restart };
   }
-  const shown = isScalar(owned.node) ? String(owned.node.source ?? owned.node.value) : 'set';
-  return { kind: 'readOnly', reason: `Restart policy ${shown} · Edit in YAML` };
+  const shown = isScalar(owned.node) ? rawText(owned.node) : 'set';
+  return { kind: 'readOnly', reason: shown === '' ? 'Restart policy is empty · Edit in YAML' : `Restart policy ${shown} · Edit in YAML` };
 }
 
 export function writeRestart(doc: Document.Parsed, service: string, next: Restart): void {

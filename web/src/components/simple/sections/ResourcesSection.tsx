@@ -1,7 +1,6 @@
 import { Button, Flex, InputNumber, Select, Space, Typography } from 'antd';
 import { useState } from 'react';
 
-import { serviceMap } from '../../../data/compose-simple/document';
 import { readResources, writeCpus, writeMemory, writeStopGrace, type Field } from '../../../data/compose-simple/resources';
 import type { Memory } from '../../../data/compose-simple/units';
 import type { SectionProps } from '../SimpleEditor';
@@ -36,14 +35,14 @@ export function ResourcesSection({ apply, doc, onOpenYaml, service }: SectionPro
   const [unit, setUnit] = useState<Memory['unit']>(memory?.unit ?? 'MB');
   const shownUnit = memory?.unit ?? unit;
   // The key where the value lives: the Service's own, or deploy when it sits under deploy.resources.limits.
-  const open = (key: string) => () => onOpenYaml({ key: serviceMap(doc, service)?.has(key) ? key : 'deploy', service });
+  const open = (key: string, where: 'service' | 'deploy') => () => onOpenYaml({ key: where === 'deploy' ? 'deploy' : key, service });
 
   return (
     <SectionBlock title="Resources">
       <Flex gap={16} wrap>
         <Labeled label="Memory limit">
           {resources.memory.kind === 'readOnly' ? (
-            <RawField onOpenYaml={open('mem_limit')} raw={resources.memory.raw} />
+            <RawField onOpenYaml={open('mem_limit', resources.where.memory)} raw={resources.memory.raw} />
           ) : (
             <Space.Compact>
               <InputNumber
@@ -70,7 +69,7 @@ export function ResourcesSection({ apply, doc, onOpenYaml, service }: SectionPro
         </Labeled>
         <Labeled label="CPU limit">
           {resources.cpus.kind === 'readOnly' ? (
-            <RawField onOpenYaml={open('cpus')} raw={resources.cpus.raw} />
+            <RawField onOpenYaml={open('cpus', resources.where.cpus)} raw={resources.cpus.raw} />
           ) : (
             <Space.Compact>
               <InputNumber
@@ -86,7 +85,7 @@ export function ResourcesSection({ apply, doc, onOpenYaml, service }: SectionPro
         </Labeled>
         <Labeled label="Time to stop">
           {resources.stopGrace.kind === 'readOnly' ? (
-            <RawField onOpenYaml={open('stop_grace_period')} raw={resources.stopGrace.raw} />
+            <RawField onOpenYaml={open('stop_grace_period', resources.where.stopGrace)} raw={resources.stopGrace.raw} />
           ) : (
             <Space.Compact>
               <InputNumber

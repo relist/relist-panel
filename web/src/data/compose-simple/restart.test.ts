@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import { applyEdit, openCompose } from './document';
-import { WITH_ANCHORS } from './fixtures';
 import { readRestart, writeRestart, type Restart } from './restart';
 
 function read(text: string, service = 'web') {
@@ -44,6 +43,15 @@ describe('restart', () => {
     const aliased = `x-r: &r always\nservices:\n  web:\n    image: a\n    restart: *r\n`;
     expect(read(aliased).kind).toBe('readOnly');
     expect(write(aliased, 'no')).toBe(aliased);
-    expect(WITH_ANCHORS).toBeTruthy();
+  });
+
+  it('gives a non-blank reason for an empty restart', () => {
+    expect(read(svc('    restart: ""\n'))).toEqual({ kind: 'readOnly', reason: 'Restart policy "" · Edit in YAML' });
+    expect(read(svc('    restart:\n'))).toEqual({ kind: 'readOnly', reason: 'Restart policy is empty · Edit in YAML' });
+    expect(read(svc('    restart: null\n'))).toEqual({ kind: 'readOnly', reason: 'Restart policy null · Edit in YAML' });
+  });
+
+  it('keeps the quotes in the reason for a quoted odd policy', () => {
+    expect(read(svc('    restart: "on-failure:3"\n'))).toEqual({ kind: 'readOnly', reason: 'Restart policy "on-failure:3" · Edit in YAML' });
   });
 });

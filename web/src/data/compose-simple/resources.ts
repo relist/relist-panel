@@ -1,10 +1,11 @@
 import { isAlias, isMap, isScalar, Scalar, type Document, type YAMLMap } from 'yaml';
 
-import { ownedValue, serviceMap } from './document';
+import { ownedValue, rawText, serviceMap } from './document';
 import { formatSeconds, parseMemory, parseSeconds, type Memory } from './units';
 
 export type Field<T> = { kind: 'editable'; value: T | null } | { kind: 'readOnly'; raw: string };
-export type Resources = { where: 'service' | 'deploy'; memory: Field<Memory>; cpus: Field<number>; stopGrace: Field<number> };
+/** `where` says which YAML key each field lives under: its own top-level key ('service') or deploy.resources.limits ('deploy'). Where nothing is set it is where a write would go. */
+export type Resources = { where: { memory: Place; cpus: Place; stopGrace: Place }; memory: Field<Memory>; cpus: Field<number>; stopGrace: Field<number> };
 
 type Place = 'service' | 'deploy';
 const LIMITS = ['deploy', 'resources', 'limits'];
@@ -28,20 +29,20 @@ function sharedRaw(doc: Document.Parsed, service: string, path: string[]): strin
 }
 
 function rawOf(node: unknown): string {
-  return isScalar(node) ? String(node.source ?? node.value) : 'a value only YAML mode shows';
+  return isScalar(node) ? rawText(node) : 'a value only YAML mode shows';
 }
 
-type Found = { place: Place; node: unknown } | { shared: string } | { both: string } | null;
+type Found = { place: Place; node: unknown } | { shared: string; place: Place } | { both: string } | null;
 
 /** Finds a key in the Service or in deploy limits. Present in both is not editable. */
 function find(doc: Document.Parsed, service: string, serviceKey: string, limitKey: string): Found {
   const top = ownedValue(doc, service, [serviceKey]);
   const low = ownedValue(doc, service, [...LIMITS, limitKey]);
   if (top.state === 'shared') {
-    return { shared: sharedRaw(doc, service, [serviceKey]) };
+    return { shared: sharedRaw(doc, service, [serviceKey]), place: 'service' };
   }
   if (low.state === 'shared') {
-    return { shared: sharedRaw(doc, service, [...LIMITS, limitKey]) };
+    return { shared: sharedRaw(doc, service, [...LIMITS, limitKey]), place: 'deploy' };
   }
   if (top.state === 'own' && low.state === 'own') {
     return { both: rawOf(top.node) };
@@ -55,8 +56,15 @@ function find(doc: Document.Parsed, service: string, serviceKey: string, limitKe
   return null;
 }
 
+/** Where a write goes when the value is not set yet: deploy limits if they exist, else the Service. */
 function whereOf(doc: Document.Parsed, service: string): Place {
   return limitsMap(doc, service) ? 'deploy' : 'service';
+}
+
+function placeOf(found: Found, fallback: Place): Place {
+  if (found === null) return fallback;
+  // In both places, the Service's own key is the one to open.
+  return 'place' in found ? found.place : 'service';
 }
 
 function field<T>(found: Found, parse: (node: unknown) => T | null): Field<T> {
@@ -91,10 +99,13 @@ export function readResources(doc: Document.Parsed, service: string): Resources 
     grace.state === 'shared'
       ? { kind: 'readOnly', raw: sharedRaw(doc, service, ['stop_grace_period']) }
       : field(grace.state === 'own' ? { place: 'service', node: grace.node } : null, parseGraceNode);
+  const fallback = whereOf(doc, service);
+  const memory = find(doc, service, 'mem_limit', 'memory');
+  const cpus = find(doc, service, 'cpus', 'cpus');
   return {
-    where: whereOf(doc, service),
-    memory: field(find(doc, service, 'mem_limit', 'memory'), parseMemoryNode),
-    cpus: field(find(doc, service, 'cpus', 'cpus'), parseCpus),
+    where: { memory: placeOf(memory, fallback), cpus: placeOf(cpus, fallback), stopGrace: 'service' },
+    memory: field(memory, parseMemoryNode),
+    cpus: field(cpus, parseCpus),
     stopGrace,
   };
 }
@@ -140,7 +151,7 @@ function prune(doc: Document.Parsed, service: string) {
 
 function writeLimit(doc: Document.Parsed, service: string, serviceKey: string, limitKey: string, value: string | number | null, parse: (node: unknown) => unknown) {
   const found = find(doc, service, serviceKey, limitKey);
-  if (found !== null && !('place' in found)) {
+  if (found !== null && ('shared' in found || 'both' in found)) {
     return;
   }
   const place: Place = found ? found.place : whereOf(doc, service);
@@ -155,7 +166,7 @@ function writeLimit(doc: Document.Parsed, service: string, serviceKey: string, l
   const current = found ? (isScalar(found.node) ? found.node.value : undefined) : undefined;
   const unchanged = value === null ? found === null : sameValue(current, value);
   setScalar(map, key, value, unchanged);
-  if (value === null && place === 'deploy') {
+  if (value === null && !unchanged && place === 'deploy') {
     prune(doc, service);
   }
 }

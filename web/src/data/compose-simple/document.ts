@@ -260,6 +260,14 @@ export function ownedValue(doc: Document.Parsed, service: string, path: string[]
   return { state: 'own', node };
 }
 
+/** A scalar as it is written in the file, quotes included; empty text for a bare null. */
+export function rawText(node: Scalar): string {
+  const text = String(node.source ?? node.value ?? '');
+  if (node.type === Scalar.QUOTE_DOUBLE) return `"${text}"`;
+  if (node.type === Scalar.QUOTE_SINGLE) return `'${text}'`;
+  return text;
+}
+
 /** A null scalar that prints as a bare `key:`. */
 export function bareNull(): Scalar {
   const scalar = new Scalar(null);
