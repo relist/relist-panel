@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { lineDiff } from './diff';
 import { applyEdit, openCompose } from './document';
 import { WITH_ANCHORS } from './fixtures';
-import { addMount, mayNeedApproval, readStorage, removeMount, removeTopVolume, setMount, type Mount } from './storage';
+import { addMount, mayNeedApproval, readStorage, removeMount, removeTopVolume, setMount } from './storage';
 
 function read(text: string, service = 'web') {
   const opened = openCompose(text);
@@ -242,6 +242,40 @@ describe('interpolated source', () => {
   });
 });
 
+describe('no stray writes', () => {
+  const named = { kind: 'named', volume: 'cache', target: '/cache', mode: null } as const;
+
+  it('an out-of-range index does not create volumes: []', () => {
+    for (const text of ['services:\n  web:\n    image: nginx\n', 'services:\n  web:\n    image: nginx\n    volumes:\n']) {
+      expect(applyEdit(text, (doc) => removeMount(doc, 'web', 0))).toBe(text);
+      expect(applyEdit(text, (doc) => setMount(doc, 'web', 3, named))).toBe(text);
+    }
+  });
+
+  it('an unchanged row does not declare its volume', () => {
+    const text = 'services:\n  web:\n    image: nginx\n    volumes:\n      - cache:/cache\n';
+    expect(applyEdit(text, (doc) => setMount(doc, 'web', 0, named))).toBe(text);
+  });
+
+  it('a changed row still declares its new volume', () => {
+    const text = 'services:\n  web:\n    image: nginx\n    volumes:\n      - ./a:/cache\n';
+    expect(applyEdit(text, (doc) => setMount(doc, 'web', 0, named))).toBe(`${text.replace('./a:/cache', 'cache:/cache')}volumes:\n  cache:\n`);
+  });
+});
+
+describe('flow-style top-level volumes', () => {
+  const named = { kind: 'named', volume: 'cache', target: '/cache', mode: null } as const;
+  const text = 'services:\n  web:\n    image: nginx\nvolumes: {data: {}}\n';
+
+  it('declares into the flow map and the file still reads', () => {
+    const out = applyEdit(text, (doc) => addMount(doc, 'web', named));
+    expect(out).toContain('cache:/cache');
+    expect(out).toBe('services:\n  web:\n    image: nginx\n    volumes:\n      - cache:/cache\nvolumes: {data: {}, cache:}\n');
+    const opened = openCompose(out);
+    expect(opened.ok && opened.doc.toJS().volumes).toEqual({ data: {}, cache: null });
+  });
+});
+
 describe('mayNeedApproval', () => {
   it.each([
     ['./data', false],
@@ -255,6 +289,3 @@ describe('mayNeedApproval', () => {
     expect(mayNeedApproval(input)).toBe(expected);
   });
 });
-
-const _typecheck: Mount = { kind: 'other', text: '' };
-void _typecheck;

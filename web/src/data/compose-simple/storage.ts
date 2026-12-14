@@ -70,7 +70,8 @@ export function readStorage(doc: Document.Parsed, service: string): Section<Moun
   return { kind: 'editable', value: owned.node.items.map(parseItem) };
 }
 
-function ownSeq(doc: Document.Parsed, service: string): YAMLSeq | null {
+/** The Service's own volumes list; with `create`, one is made when the Service has none. */
+function ownSeq(doc: Document.Parsed, service: string, create = false): YAMLSeq | null {
   const svc = serviceMap(doc, service);
   if (!svc || readStorage(doc, service).kind !== 'editable') {
     return null;
@@ -78,6 +79,9 @@ function ownSeq(doc: Document.Parsed, service: string): YAMLSeq | null {
   const seq = svc.get('volumes', true);
   if (isSeq(seq)) {
     return seq;
+  }
+  if (!create) {
+    return null;
   }
   svc.set('volumes', doc.createNode([]));
   const created = svc.get('volumes', true);
@@ -177,7 +181,7 @@ function lastUse(doc: Document.Parsed, old: Mount | undefined): string | null {
 }
 
 export function addMount(doc: Document.Parsed, service: string, next: Writable): void {
-  const seq = ownSeq(doc, service);
+  const seq = ownSeq(doc, service, true);
   if (!seq) {
     return;
   }
@@ -199,8 +203,8 @@ export function setMount(doc: Document.Parsed, service: string, index: number, n
   if (mountText(old) !== text && isScalar(item)) {
     item.value = text;
     item.source = undefined;
+    declare(doc, next);
   }
-  declare(doc, next);
   return { lastUseOf: lastUse(doc, old) };
 }
 
