@@ -29,6 +29,7 @@ import {
   Grid,
   Result,
   Row,
+  Segmented,
   Select,
   Skeleton,
   Space,
@@ -42,7 +43,7 @@ import {
 } from 'antd';
 import type { MenuProps } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import useSWR from 'swr';
 
@@ -56,6 +57,9 @@ import { ComposePreviewModal } from '../components/ComposePreviewModal';
 import { BuildSnippetsModal, snippetComment } from '../components/BuildSnippetsModal';
 import { ComposeTerminalTab } from '../components/ComposeTerminalTab';
 import { ComposeVariablesTab } from '../components/ComposeVariablesTab';
+import { readEditorMode, writeEditorMode, type EditorMode } from '../components/simple/editor-mode';
+import { SimpleEditor, type OpenYamlAt } from '../components/simple/SimpleEditor';
+import { keyLine } from '../data/compose-simple/more';
 import { ComposeVolumesTab } from '../components/ComposeVolumesTab';
 import { DangerModal } from '../components/DangerModal';
 import { needsRole, RoleHint } from '../components/RoleHint';
@@ -161,6 +165,15 @@ export function ComposePage() {
   );
 
   const [draft, setDraft] = useState(compose?.yamlContent ?? '');
+  // A non-admin never sees Simple: the file is read-only for them.
+  const [editorMode, setEditorModeState] = useState<EditorMode>(() => (canEditFile ? readEditorMode() : 'yaml'));
+  const setEditorMode = (mode: EditorMode) => {
+    setEditorModeState(mode);
+    // Leaving YAML unmounts its editor; the ref must not outlive it.
+    if (mode === 'simple') yamlEditorRef.current = undefined;
+    writeEditorMode(mode);
+  };
+  const yamlEditorRef = useRef<Parameters<NonNullable<ComponentProps<typeof YamlEditor>['onMount']>>[0] | undefined>(undefined);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   // Below sm the editor header has room for icons only.
@@ -364,6 +377,23 @@ export function ComposePage() {
       navigate(canonicalPath);
     }
   }, [canonicalPath, navigate, pathIsStale]);
+
+  // Open in YAML: the YAML editor mounts fresh after the switch, and onMount
+  // moves its cursor to the target's line, then forgets the target.
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const yamlTargetRef = useRef<OpenYamlAt | undefined>(undefined);
+  const revealTarget = useCallback(() => {
+    const at = yamlTargetRef.current;
+    const editor = yamlEditorRef.current;
+    if (!at || !editor) return;
+    const line = keyLine(draftRef.current, at.key ? ['services', at.service, at.key] : ['services', at.service]);
+    yamlTargetRef.current = undefined;
+    if (line === null) return;
+    editor.revealLineInCenter(line);
+    editor.setPosition({ column: 1, lineNumber: line });
+    editor.focus();
+  }, []);
 
   const dirty = compose ? hasUnsavedChanges(draft, compose.yamlContent) : false;
 
@@ -884,6 +914,17 @@ export function ComposePage() {
                           <Text style={{ fontFamily: CODE_FONT_STACK, fontSize: 12 }}>docker-compose.yml</Text>
                         </Flex>
                         <Space>
+                          {canEditFile && (
+                            <Segmented
+                              onChange={setEditorMode}
+                              options={[
+                                { label: 'Simple', value: 'simple' },
+                                { label: 'YAML', value: 'yaml' },
+                              ]}
+                              size="small"
+                              value={editorMode}
+                            />
+                          )}
                           {dirty && (
                             <Text type="warning" style={{ fontSize: 12 }}>
                               Modified
@@ -951,18 +992,45 @@ export function ComposePage() {
                         type="warning"
                       />
                     )}
-                    <div>
-                      <YamlEditor
-                        autoHeight={{ max: LAYOUT.editorAutoMaxHeight, min: LAYOUT.editorAutoMinHeight }}
-                        onChange={setDraft}
-                        readOnly={!canEditFile}
-                        path={`${project.id}-${environment.id}-${compose.id}.yml`}
-                        value={draft}
+                    {canEditFile && editorMode === 'simple' ? (
+                      <SimpleEditor
+                        compose={compose}
+                        draft={draft}
+                        environment={environment}
+                        onConnectSource={() => setSourceModal({ mode: 'git' })}
+                        onOpenDomains={() => navigate(paths.compose(project.id, environment.id, compose.id, 'domains'))}
+                        onOpenVariables={() => navigate(paths.compose(project.id, environment.id, compose.id, 'variables'))}
+                        onOpenYaml={(at) => {
+                          yamlTargetRef.current = at;
+                          setEditorMode('yaml');
+                        }}
+                        policy={policy.data}
+                        project={project}
+                        services={services}
+                        setDraft={setDraft}
+                        source={currentSource}
+                        zeroDowntime={zeroDowntimeStatus?.composeId === compose.id ? zeroDowntimeStatus.services : undefined}
                       />
-                    </div>
-                    <ComposeEditorGuide
-                      zeroDowntime={zeroDowntimeStatus?.composeId === compose.id ? zeroDowntimeStatus.services : undefined}
-                    />
+                    ) : (
+                      <>
+                        <div>
+                          <YamlEditor
+                            autoHeight={{ max: LAYOUT.editorAutoMaxHeight, min: LAYOUT.editorAutoMinHeight }}
+                            onChange={setDraft}
+                            onMount={(editor) => {
+                              yamlEditorRef.current = editor;
+                              revealTarget();
+                            }}
+                            readOnly={!canEditFile}
+                            path={`${project.id}-${environment.id}-${compose.id}.yml`}
+                            value={draft}
+                          />
+                        </div>
+                        <ComposeEditorGuide
+                          zeroDowntime={zeroDowntimeStatus?.composeId === compose.id ? zeroDowntimeStatus.services : undefined}
+                        />
+                      </>
+                    )}
                   </Card>
                 </Col>
 

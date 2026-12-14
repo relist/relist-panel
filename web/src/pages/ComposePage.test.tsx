@@ -419,3 +419,32 @@ describe('Roles on the Compose page', () => {
     expect((screen.getByRole('button', { name: /Deploy now/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+describe('Editor mode', () => {
+  beforeEach(() => { localStorage.clear(); });
+  afterEach(() => { localStorage.clear(); });
+
+  it('lets an admin switch between Simple and YAML, remembering the choice', async () => {
+    vi.spyOn(api, 'getSource').mockResolvedValue(null);
+    const user = userEvent.setup();
+    renderPage();
+    const simple = await screen.findByRole('radio', { name: 'Simple' });
+    expect((simple as HTMLInputElement).checked).toBe(true);
+    expect(await screen.findByText('Services · 1')).toBeTruthy();
+    await user.click(screen.getByText('YAML'));
+    expect(localStorage.getItem('relist.composeEditorMode')).toBe('yaml');
+    expect(screen.queryByText('Services · 1')).toBeNull();
+  });
+
+  it('shows a non-admin no Simple control', async () => {
+    vi.mocked(api.authStatus).mockResolvedValue({
+      authenticated: true,
+      user: { id: 5, email: 'm@example.com', isAdmin: false, isOwner: false },
+      access: { projects: [{ id: 1, role: null, environments: [{ id: 2, role: 'editor' }] }] },
+    });
+    vi.spyOn(api, 'getSource').mockResolvedValue(null);
+    renderPage();
+    await screen.findByRole('heading', { name: 'Compose 7' });
+    expect(screen.queryByRole('radio', { name: 'Simple' })).toBeNull();
+  });
+});
