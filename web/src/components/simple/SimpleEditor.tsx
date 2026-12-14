@@ -72,6 +72,8 @@ export function SimpleEditor({
   const [adding, setAdding] = useState(false);
   // The name of an add the tidy notice is holding; picked once it lands, forgotten if cancelled.
   const [heldPick, setHeldPick] = useState<string>();
+  // Bumped when the tidy notice is cancelled: the Card remounts, so no field keeps input that was never written.
+  const [cancelled, setCancelled] = useState(0);
   // Fields holding input that is not applied, per Service; each section reports its own.
   const [invalid, setInvalid] = useState<Map<string, Set<string>>>(new Map());
   const reportInvalid = useCallback((service: string, field: string, flagged: boolean) => {
@@ -159,7 +161,7 @@ export function SimpleEditor({
       <div style={{ flex: 1, minWidth: 0 }}>
         {selected !== undefined && (
           <ServiceCard
-            key={selected}
+            key={`${selected}:${cancelled}`}
             apply={apply}
             composeId={composeId}
             doc={opened.doc}
@@ -203,6 +205,7 @@ export function SimpleEditor({
           lines={tidy.lines}
           onCancel={() => {
             setHeldPick(undefined);
+            setCancelled((count) => count + 1);
             cancelTidy();
           }}
           onConfirm={() => {
