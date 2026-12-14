@@ -89,5 +89,12 @@
     "environment": "prod",
     "project": "p",
     "alias": null
+  },
+  {
+    "service": "web",
+    "compose": "\u212Aitchen",
+    "environment": "prod",
+    "project": "p",
+    "alias": "web.kitchen.prod.p.internal"
   }
 ]
