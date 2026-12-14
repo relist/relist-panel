@@ -1,0 +1,61 @@
+// @vitest-environment jsdom
+import { act, renderHook } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+import { tidyPreview } from '../../data/compose-simple/document';
+import { FOUR_SPACE, UNTIDY } from '../../data/compose-simple/fixtures';
+import { useSimpleDraft } from './useSimpleDraft';
+
+describe('useSimpleDraft', () => {
+  it('lands two edits applied before a re-render, each on the previous result', () => {
+    const setDraft = vi.fn();
+    const { result } = renderHook(() => useSimpleDraft(FOUR_SPACE, setDraft));
+    act(() => {
+      result.current.apply((doc) => doc.setIn(['services', 'web', 'image'], 'caddy'));
+      result.current.apply((doc) => doc.setIn(['services', 'web', 'restart'], 'unless-stopped'));
+    });
+    expect(setDraft).toHaveBeenCalledTimes(2);
+    const last = setDraft.mock.calls[1][0] as string;
+    expect(last).toContain('image: caddy');
+    expect(last).toContain('restart: unless-stopped');
+  });
+
+  it('holds an edit behind the tidy notice when the file would not round-trip', () => {
+    const setDraft = vi.fn();
+    const { result } = renderHook(() => useSimpleDraft(UNTIDY, setDraft));
+    act(() => result.current.apply((doc) => doc.setIn(['services', 'a', 'image'], 'caddy')));
+    expect(setDraft).not.toHaveBeenCalled();
+    expect(result.current.tidy?.lines).toBe(tidyPreview(UNTIDY)?.lines);
+    expect(result.current.tidy?.lines).toBe(4);
+    expect(result.current.tidy?.before).toBe(UNTIDY);
+    expect(result.current.tidy?.after).toContain('image: caddy');
+  });
+
+  it('writes the tidied text with the edit once on confirm', () => {
+    const setDraft = vi.fn();
+    const { result } = renderHook(() => useSimpleDraft(UNTIDY, setDraft));
+    act(() => result.current.apply((doc) => doc.setIn(['services', 'a', 'image'], 'caddy')));
+    const after = result.current.tidy?.after;
+    act(() => result.current.confirmTidy());
+    expect(setDraft).toHaveBeenCalledTimes(1);
+    expect(setDraft).toHaveBeenCalledWith(after);
+    expect(result.current.tidy).toBeNull();
+  });
+
+  it('drops the edit on cancel', () => {
+    const setDraft = vi.fn();
+    const { result } = renderHook(() => useSimpleDraft(UNTIDY, setDraft));
+    act(() => result.current.apply((doc) => doc.setIn(['services', 'a', 'image'], 'caddy')));
+    act(() => result.current.cancelTidy());
+    expect(setDraft).not.toHaveBeenCalled();
+    expect(result.current.tidy).toBeNull();
+  });
+
+  it('does nothing when the text does not open', () => {
+    const setDraft = vi.fn();
+    const { result } = renderHook(() => useSimpleDraft('services: [', setDraft));
+    expect(() => act(() => result.current.apply((doc) => doc.setIn(['a'], 1)))).not.toThrow();
+    expect(setDraft).not.toHaveBeenCalled();
+    expect(result.current.tidy).toBeNull();
+  });
+});
