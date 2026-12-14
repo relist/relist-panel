@@ -104,6 +104,19 @@ export function YamlEditor({
       loading={<span>Loading editor…</span>}
       onChange={(next) => onChange?.(next ?? '')}
       onMount={(editor) => {
+        // A model kept from another editor at this `path` (the full screen
+        // editor keeps its model) may be stale if this editor was unmounted
+        // while `value` changed, as it is in Simple mode. The library reuses
+        // the model as it is, so bring it up to `value` here.
+        const model = editor.getModel();
+        if (model && model.getValue() !== value) {
+          if (readOnly) {
+            model.setValue(value);
+          } else {
+            editor.executeEdits('', [{ forceMoveMarkers: true, range: model.getFullModelRange(), text: value }]);
+            editor.pushUndoStop();
+          }
+        }
         if (autoHeight) {
           setContentHeight(editor.getContentHeight());
           editor.onDidContentSizeChange((e) => setContentHeight(e.contentHeight));
