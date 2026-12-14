@@ -30,7 +30,7 @@ test('edit a Compose in Simple mode, save, deploy, preview, and see it in YAML',
   await page.goto('/signin');
   await page.getByLabel(/email/i).fill(env.adminEmail);
   await page.getByLabel(/password/i).first().fill(env.adminPassword);
-  await page.getByRole('button', { name: /sign in/i }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.waitForURL((u) => !u.pathname.startsWith('/signin'));
   await expect(page.getByRole('menuitem').first()).toBeVisible();
 
