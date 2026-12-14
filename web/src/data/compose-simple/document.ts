@@ -16,6 +16,7 @@ export type Opened =
   | { ok: true; doc: Document.Parsed; format: FileFormat }
   | { ok: false; message: string; line: number | null };
 
+const ROOT_MAP_MESSAGE = 'The file must be a map with a services key';
 const SERVICES_MAP_MESSAGE = 'services must be a map of Service names';
 
 function indentOf(line: string): number {
@@ -82,6 +83,10 @@ export function openCompose(text: string): Opened {
     const error = doc.errors[0];
     return { ok: false, message: error.message, line: error.linePos?.[0].line ?? null };
   }
+  const root = doc.contents;
+  if (root !== null && !isMap(root) && !(isScalar(root) && root.value === null)) {
+    return { ok: false, message: ROOT_MAP_MESSAGE, line: 1 };
+  }
   const services = doc.get('services', true);
   if (services !== undefined && services !== null && !isMap(services) && !(isScalar(services) && services.value === null)) {
     const key = isMap(doc.contents) ? doc.contents.items.find((pair) => isScalar(pair.key) && pair.key.value === 'services')?.key : null;
@@ -99,6 +104,11 @@ export function writeCompose(doc: Document, format: FileFormat): string {
     lineWidth: 0,
     flowCollectionPadding: format.flowCollectionPadding,
   });
+  if (doc.contents === null) {
+    // An empty document prints as `null`; the file has no content to write.
+    const head = out.slice(0, -'null\n'.length).trimEnd();
+    out = head === '' ? '' : `${head}\n`;
+  }
   if (!format.finalNewline) {
     out = out.replace(/\n$/, '');
   }
@@ -139,19 +149,26 @@ export function ownedValue(doc: Document.Parsed, service: string, path: string[]
   if (isAlias(raw)) {
     return { state: 'shared' };
   }
-  const map = isMap(raw) ? raw : null;
-  if (!map) {
+  if (!isMap(raw)) {
     return { state: 'absent' };
   }
-  const node = doc.getIn(['services', service, ...path], true);
-  if (isAlias(node)) {
-    return { state: 'shared' };
+  let node: unknown = raw;
+  for (let i = 0; i < path.length; i++) {
+    if (!isMap(node)) {
+      return { state: 'absent' };
+    }
+    const next: unknown = node.get(path[i], true);
+    if (next === undefined) {
+      // Only the Service's own top-level key can come from a merge.
+      const merged = i === 0 && raw.items.some((pair) => isScalar(pair.key) && pair.key.value === '<<');
+      return merged ? { state: 'shared' } : { state: 'absent' };
+    }
+    if (isAlias(next)) {
+      return { state: 'shared' };
+    }
+    node = next;
   }
-  if (node !== undefined) {
-    return { state: 'own', node };
-  }
-  const merged = map.items.some((pair) => isScalar(pair.key) && pair.key.value === '<<');
-  return merged ? { state: 'shared' } : { state: 'absent' };
+  return { state: 'own', node };
 }
 
 /** A null scalar that prints as a bare `key:`. */

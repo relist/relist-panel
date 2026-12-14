@@ -27,6 +27,19 @@ describe('round trip', () => {
   });
 });
 
+describe('empty and comment-only files', () => {
+  it.each(['', '# just a comment\n'])('%j round-trips', (text) => {
+    expect(applyEdit(text, () => {})).toBe(text);
+    expect(tidyPreview(text)).toBeNull();
+  });
+
+  it('an empty file can gain services', () => {
+    expect(applyEdit('', (d) => d.setIn(['services', 'web', 'image'], 'nginx'))).toBe(
+      'services:\n  web:\n    image: nginx\n',
+    );
+  });
+});
+
 describe('tidyPreview', () => {
   it('UNTIDY: the tidy diff is exactly the three spacing changes', () => {
     const t = tidyPreview(fixtures.UNTIDY)!;
@@ -72,6 +85,10 @@ describe('openCompose', () => {
     expect(openCompose(t).ok).toBe(true);
   });
 
+  it.each(['- a\n', 'hello\n'])('refuses %j as a root that is not a map', (t) => {
+    expect(openCompose(t)).toEqual({ ok: false, message: 'The file must be a map with a services key', line: 1 });
+  });
+
   it('applyEdit throws when the text does not open', () => {
     expect(() => applyEdit('services:\n  - web\n', () => {})).toThrow();
   });
@@ -87,6 +104,25 @@ describe('ownedValue', () => {
     expect(ownedValue(doc, 'web', ['image']).state).toBe('own');
     expect(ownedValue(doc, 'api', ['restart']).state).toBe('absent');
     expect(ownedValue(doc, 'nope', ['image']).state).toBe('absent');
+  });
+
+  it('an alias on a middle segment is shared', () => {
+    const opened = openCompose('x: &d\n  resources: {}\nservices:\n  a:\n    deploy: *d\n');
+    if (!opened.ok) throw new Error('did not open');
+    expect(ownedValue(opened.doc, 'a', ['deploy', 'resources', 'limits']).state).toBe('shared');
+  });
+
+  it('a missing inner key under an own map is absent even with a merge', () => {
+    const opened = openCompose(fixtures.WITH_ANCHORS.replace('    image: nginx\n', '    image: nginx\n    deploy:\n      replicas: 1\n'));
+    if (!opened.ok) throw new Error('did not open');
+    expect(ownedValue(opened.doc, 'web', ['deploy', 'resources']).state).toBe('absent');
+    expect(ownedValue(opened.doc, 'web', ['deploy', 'replicas']).state).toBe('own');
+  });
+
+  it('a missing first segment with a merge is shared', () => {
+    const opened = openCompose(fixtures.WITH_ANCHORS);
+    if (!opened.ok) throw new Error('did not open');
+    expect(ownedValue(opened.doc, 'web', ['deploy', 'resources']).state).toBe('shared');
   });
 
   it('a Service that is itself an alias is shared', () => {
