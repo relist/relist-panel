@@ -141,7 +141,7 @@ and is never rewritten.
      - The panel adds `default`, the aliases and the top-level external
        network itself (`withSharedNetwork`, `networks.go:191`;
        `composes.go:1333`). The form writes nothing more.
-     - Below the cards it shows the readable alias
+     - Inside the Other Composes card it shows the readable alias
        `<service>.<compose>.<environment>.<project>.internal`
        (`readableSuffix`, `networks.go:138`), with `Typography.Text
        copyable`.
