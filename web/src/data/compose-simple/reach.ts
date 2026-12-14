@@ -40,8 +40,8 @@ export function readReach(doc: Document.Parsed, service: string, enabledDomainSe
     return readOnly(SHARED);
   }
   if (mode.state === 'own') {
-    const value = isScalar(mode.node) ? String(mode.node.value) : '';
-    return readOnly(`Uses network_mode: ${value} · Edit in YAML`);
+    const value = isScalar(mode.node) && mode.node.value !== null ? String(mode.node.value) : '';
+    return readOnly(value === '' ? 'Uses network_mode · Edit in YAML' : `Uses network_mode: ${value} · Edit in YAML`);
   }
   if (labels.state === 'own' && hasTraefikLabel(labels.node)) {
     return readOnly(`Joins ${SHARED_NETWORK} through its Traefik labels · Edit in YAML`);
@@ -63,16 +63,18 @@ export function readReach(doc: Document.Parsed, service: string, enabledDomainSe
   }
   if (isMap(networks.node)) {
     const entry = networks.node.get(SHARED_NETWORK, true);
-    if (entry !== undefined && !(isScalar(entry) && entry.value === null)) {
+    const plain = (isScalar(entry) && entry.value === null) || (isMap(entry) && entry.items.length === 0);
+    if (entry !== undefined && !plain) {
       return readOnly(`${SHARED_NETWORK} has its own settings · Edit in YAML`);
     }
   }
   return { kind: 'editable', value: listsShared(networks.node) ? 'others' : 'compose' };
 }
 
+/** Does nothing where readReach says the Service is read-only (an anchor, a merge, network_mode, Traefik labels). */
 export function writeReach(doc: Document.Parsed, service: string, next: 'compose' | 'others'): void {
   const svc = serviceMap(doc, service);
-  if (!svc) {
+  if (!svc || readReach(doc, service, new Set()).kind === 'readOnly') {
     return;
   }
   const networks = svc.get('networks', true);

@@ -48,6 +48,26 @@ describe('readReach', () => {
     expect(read(svc('    network_mode: host\n'))).toEqual({ kind: 'readOnly', reason: 'Uses network_mode: host · Edit in YAML' });
   });
 
+  it('is read-only with network_mode null or empty, without printing null', () => {
+    const reason = 'Uses network_mode · Edit in YAML';
+    expect(read(svc('    network_mode: null\n'))).toEqual({ kind: 'readOnly', reason });
+    expect(read(svc('    network_mode:\n'))).toEqual({ kind: 'readOnly', reason });
+  });
+
+  it('reads an empty or null relist-network entry as plain membership', () => {
+    expect(read(svc('    networks:\n      relist-network: {}\n'))).toEqual({ kind: 'editable', value: 'others' });
+    expect(read(svc('    networks:\n      relist-network: null\n'))).toEqual({ kind: 'editable', value: 'others' });
+    expect(read(svc('    networks:\n      relist-network:\n'))).toEqual({ kind: 'editable', value: 'others' });
+  });
+
+  it('applies network_mode, then Traefik labels, then a Domain, then networks', () => {
+    const both = svc('    network_mode: host\n    labels:\n      - traefik.enable=true\n    networks:\n      - relist-network\n');
+    expect(read(both, new Set(['web']))).toEqual({ kind: 'readOnly', reason: 'Uses network_mode: host · Edit in YAML' });
+    const labelled = svc('    labels:\n      - traefik.enable=true\n    networks:\n      - relist-network\n');
+    expect(read(labelled, new Set(['web'])).kind).toBe('readOnly');
+    expect(read(svc('    networks:\n      - relist-network\n'), new Set(['web']))).toEqual({ kind: 'editable', value: 'internet' });
+  });
+
   it('is read-only with Traefik labels in list or map form', () => {
     const reason = 'Joins relist-network through its Traefik labels · Edit in YAML';
     expect(read(svc('    labels:\n      - traefik.enable=true\n'))).toEqual({ kind: 'readOnly', reason });
@@ -104,5 +124,28 @@ describe('writeReach', () => {
   it('keeps non-string list items when appending', () => {
     const text = svc('    networks:\n      - { name: x }\n');
     expect(edit(text, 'others')).toContain('{ name: x }');
+  });
+
+  it('keeps comments on the networks list', () => {
+    const text = svc('    networks:\n      # who it talks to\n      - backend # the db\n');
+    expect(edit(text, 'others')).toBe(svc('    networks:\n      # who it talks to\n      - backend # the db\n      - relist-network\n'));
+  });
+
+  it('removes a plain relist-network map entry written as {}', () => {
+    expect(edit(svc('    networks:\n      backend: {}\n      relist-network: {}\n'), 'compose')).toBe(svc('    networks:\n      backend: {}\n'));
+  });
+
+  it('refuses to write where the Service is read-only', () => {
+    const merged = 'x: &d\n  networks:\n    - backend\nservices:\n  web:\n    <<: *d\n    image: nginx\n';
+    expect(read(merged)).toEqual({ kind: 'readOnly', reason: 'Uses a shared YAML anchor · Edit in YAML' });
+    expect(edit(merged, 'others')).toBe(merged);
+    const aliased = 'x-n: &n\n  - backend\nservices:\n  web:\n    networks: *n\n';
+    expect(edit(aliased, 'others')).toBe(aliased);
+    const hosted = svc('    network_mode: host\n');
+    expect(edit(hosted, 'others')).toBe(hosted);
+    const labelled = svc('    labels:\n      - traefik.enable=true\n');
+    expect(edit(labelled, 'others')).toBe(labelled);
+    const own = svc('    networks:\n      relist-network:\n        ipv4_address: 10.0.0.2\n');
+    expect(edit(own, 'compose')).toBe(own);
   });
 });
