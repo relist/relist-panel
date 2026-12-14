@@ -1,0 +1,93 @@
+import { isMap, isScalar, isSeq, YAMLMap, type Document } from 'yaml';
+
+import { slugify } from './alias';
+import { serviceMap } from './document';
+import { writeReach, type Reach } from './reach';
+import { writeRuns, type Runs } from './runs';
+import { addMount } from './storage';
+
+const NAME_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+const PATTERN_MESSAGE = 'Use lowercase letters, digits and dashes, starting and ending with a letter or digit';
+
+export type NewService = { name: string; runs: Runs; reach: Reach; keepsData: { target: string } | null };
+
+export function serviceNames(doc: Document.Parsed): string[] {
+  const services = doc.get('services', true);
+  if (!isMap(services)) {
+    return [];
+  }
+  return services.items.map((pair) => (isScalar(pair.key) ? String(pair.key.value) : '')).filter((name) => name !== '');
+}
+
+export function validateServiceName(name: string, existing: string[]): string | null {
+  if (name === '') {
+    return 'Enter a name';
+  }
+  if (!NAME_PATTERN.test(name)) {
+    return PATTERN_MESSAGE;
+  }
+  const slug = slugify(name);
+  const clash = existing.find((other) => other === name || slugify(other) === slug);
+  return clash === undefined ? null : `A Service named ${clash} already exists`;
+}
+
+export function volumeKeyFor(doc: Document.Parsed, service: string): string {
+  const top = doc.get('volumes', true);
+  const taken = (key: string) => isMap(top) && top.has(key);
+  if (!taken(service)) {
+    return service;
+  }
+  let key = `${service}-data`;
+  for (let n = 2; taken(key); n++) {
+    key = `${service}-data-${n}`;
+  }
+  return key;
+}
+
+export function addService(doc: Document.Parsed, input: NewService): void {
+  const services = doc.get('services', true);
+  if (!isMap(services)) {
+    doc.set('services', new YAMLMap());
+  }
+  doc.setIn(['services', input.name], new YAMLMap());
+  writeRuns(doc, input.name, input.runs);
+  if (input.reach === 'others') {
+    writeReach(doc, input.name, 'others');
+  }
+  if (input.keepsData) {
+    // The volume key is chosen before the mount declares it.
+    doc.setIn(['services', input.name, 'volumes'], doc.createNode([]));
+    addMount(doc, input.name, { kind: 'named', volume: volumeKeyFor(doc, input.name), target: input.keepsData.target, mode: null });
+  }
+  doc.setIn(['services', input.name, 'restart'], 'unless-stopped');
+}
+
+export function deleteService(doc: Document.Parsed, name: string): { cleaned: string[] } {
+  doc.deleteIn(['services', name]);
+  const cleaned: string[] = [];
+  for (const other of serviceNames(doc)) {
+    const svc = serviceMap(doc, other);
+    const deps = svc?.get('depends_on', true);
+    if (!svc || !deps) {
+      continue;
+    }
+    let removed = false;
+    let left = 0;
+    if (isSeq(deps)) {
+      const before = deps.items.length;
+      deps.items = deps.items.filter((item) => !(isScalar(item) && item.value === name));
+      removed = deps.items.length !== before;
+      left = deps.items.length;
+    } else if (isMap(deps)) {
+      removed = deps.delete(name);
+      left = deps.items.length;
+    }
+    if (removed) {
+      cleaned.push(other);
+      if (left === 0) {
+        svc.delete('depends_on');
+      }
+    }
+  }
+  return { cleaned };
+}
