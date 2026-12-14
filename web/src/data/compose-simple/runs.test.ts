@@ -37,6 +37,15 @@ describe('readRuns', () => {
     expect(read('services:\n  web:\n    restart: always\n')).toEqual({ kind: 'editable', value: { kind: 'image', image: '' } });
   });
 
+  it('is read-only when the image comes from extends', () => {
+    expect(read('services:\n  web:\n    extends:\n      file: common.yml\n      service: base\n')).toEqual({
+      kind: 'readOnly',
+      reason: 'Image comes from extends · Edit in YAML',
+    });
+    // Its own image or build is still the form's.
+    expect(read('services:\n  web:\n    extends: base\n    image: nginx\n')).toEqual({ kind: 'editable', value: { kind: 'image', image: 'nginx' } });
+  });
+
   it('is read-only with both keys', () => {
     expect(read('services:\n  web:\n    image: a\n    build: ./src\n')).toEqual({
       kind: 'readOnly',

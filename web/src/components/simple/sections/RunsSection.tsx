@@ -72,7 +72,8 @@ export function RunsSection({
   );
 
   if (runs.kind === 'readOnly') {
-    const key = serviceMap(doc, service)?.has('build') ? 'build' : 'image';
+    const map = serviceMap(doc, service);
+    const key = map?.has('build') ? 'build' : map?.has('image') || !map?.has('extends') ? 'image' : 'extends';
     return (
       <SectionBlock title="Runs">
         <ReadOnlyNote at={{ key, service }} onOpenYaml={onOpenYaml} reason={runs.reason} />

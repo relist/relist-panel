@@ -199,6 +199,17 @@ describe('RunsSection', () => {
       expect((screen.getByPlaceholderText('nginx:1.27') as HTMLInputElement).value).toBe('nginx');
     });
 
+    it('shows a Service that takes its image from extends read-only, unflagged', async () => {
+      const user = userEvent.setup();
+      const text = 'services:\n  web:\n    extends: base\n';
+      const h = harness(text);
+      render(<RunsSection {...h} doc={open(text)} onConnectSource={vi.fn()} service="web" source={source} />);
+      expect(screen.getByText('Image comes from extends')).toBeTruthy();
+      expect(h.onInvalid).not.toHaveBeenCalledWith('image', true);
+      await user.click(screen.getByRole('button', { name: 'Edit in YAML' }));
+      expect(h.onOpenYaml).toHaveBeenCalledWith({ key: 'extends', service: 'web' });
+    });
+
     it('flags a Service whose image is empty', () => {
       const text = 'services:\n  web:\n    command: run\n';
       const h = harness(text);

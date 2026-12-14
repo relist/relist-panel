@@ -26,7 +26,10 @@ export function readRuns(doc: Document.Parsed, service: string): Section<Runs> {
   }
   if (build.state === 'absent') {
     if (image.state === 'absent') {
-      return { kind: 'editable', value: { kind: 'image', image: '' } };
+      // With extends, the image (or build) comes from the extended Service, which the form does not read.
+      return serviceMap(doc, service)?.has('extends')
+        ? readOnly('Image comes from extends · Edit in YAML')
+        : { kind: 'editable', value: { kind: 'image', image: '' } };
     }
     const text = scalarString(image.node);
     return text === null ? readOnly('The image is not plain text · Edit in YAML') : { kind: 'editable', value: { kind: 'image', image: text } };
