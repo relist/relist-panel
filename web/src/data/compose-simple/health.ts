@@ -11,7 +11,13 @@ export type Health =
 
 const SHARED = 'Uses a shared YAML anchor · Edit in YAML';
 const KNOWN_KEYS = new Set(['test', 'interval', 'timeout', 'retries', 'start_period', 'start_interval', 'disable']);
-const WEB_CHECK = /^wget -q --spider http:\/\/localhost:(\d+)(\S*) \|\| curl /;
+// The path is pasted unquoted into a CMD-SHELL line, so it keeps to characters the shell reads as text.
+const WEB_PATH = /^\/[A-Za-z0-9/._~%-]*$/;
+const WEB_CHECK = /^wget -q --spider http:\/\/localhost:(\d+)(\/[A-Za-z0-9/._~%-]*) \|\| curl /;
+
+export function validWebPath(path: string): boolean {
+  return WEB_PATH.test(path);
+}
 
 function readOnly(reason: string): Section<Health> {
   return { kind: 'readOnly', reason };
@@ -153,6 +159,9 @@ export function writeHealth(doc: Document.Parsed, service: string, next: Health)
     return;
   }
   const current = section.value;
+  if (next.kind === 'web' && !validWebPath(next.path)) {
+    return;
+  }
   if (next.kind === 'off') {
     if (current.kind !== 'off' || svc.has('healthcheck')) {
       svc.delete('healthcheck');

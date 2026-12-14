@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { lineDiff } from './diff';
 import { applyEdit, openCompose } from './document';
 import { WITH_ANCHORS } from './fixtures';
-import { readHealth, webCheckCommand, writeHealth, type Health, type HealthTiming } from './health';
+import { readHealth, validWebPath, webCheckCommand, writeHealth, type Health, type HealthTiming } from './health';
 
 function read(text: string, service = 'web') {
   const opened = openCompose(text);
@@ -22,6 +22,29 @@ describe('webCheckCommand', () => {
     expect(webCheckCommand(3000, '/health')).toBe(
       'wget -q --spider http://localhost:3000/health || curl -fsS http://localhost:3000/health > /dev/null',
     );
+  });
+});
+
+describe('validWebPath', () => {
+  it.each(['/', '/health', '/a/b.c_d~e%20-f'])('accepts %j', (path) => {
+    expect(validWebPath(path)).toBe(true);
+  });
+
+  it.each(['', 'health', '/health?a=1&b=2', '/a;b', '/a|b', '/$HOME', '/`id`', '/a b', '/a#b'])('refuses %j', (path) => {
+    expect(validWebPath(path)).toBe(false);
+  });
+});
+
+describe('web check paths', () => {
+  it('reads a check whose path has shell characters as a command', () => {
+    const command = webCheckCommand(80, '/health?a=1&b=2');
+    const text = svc(`    healthcheck:\n      test: ["CMD-SHELL", "${command}"]\n`);
+    expect(read(text)).toEqual({ kind: 'editable', value: { kind: 'command', command, timing: timing() } });
+  });
+
+  it('does not write a web check with a path outside the safe set', () => {
+    const text = svc('');
+    expect(write(text, { kind: 'web', port: 80, path: '/health?a=1&b=2', timing: timing() })).toBe(text);
   });
 });
 

@@ -85,6 +85,21 @@ describe('HealthSection', () => {
     expect(h.apply).not.toHaveBeenCalled();
   });
 
+  it('refuses a path with shell characters', async () => {
+    const user = userEvent.setup();
+    const texts: string[] = [];
+    render(<Live onText={(next) => texts.push(next)} text={plain} />);
+    await user.click(screen.getByText('Web address'));
+    await user.type(screen.getByRole('spinbutton', { name: 'Port' }), '80');
+    const written = texts.length;
+    const path = screen.getByRole('textbox', { name: 'Path' });
+    await user.clear(path);
+    await user.type(path, '/health?a=1&b=2{Enter}');
+    expect(screen.getByText('Use letters, digits and / . _ ~ % - in a path · Use Command for anything else')).toBeTruthy();
+    expect(texts).toHaveLength(written);
+    expect(texts.join('')).not.toContain('?a=1');
+  });
+
   it('does not flag a valid check the tidy notice is holding', async () => {
     const user = userEvent.setup();
     const h = { ...harness(plain), apply: vi.fn(() => false) };

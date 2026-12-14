@@ -1,7 +1,7 @@
 import { Flex, Input, InputNumber, Segmented, Space, Tag, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 
-import { readHealth, webCheckCommand, writeHealth, type Health, type HealthTiming } from '../../../data/compose-simple/health';
+import { readHealth, validWebPath, webCheckCommand, writeHealth, type Health, type HealthTiming } from '../../../data/compose-simple/health';
 import type { SectionProps } from '../SimpleEditor';
 import { ReadOnlyNote, SectionBlock } from './SectionBlock';
 
@@ -21,15 +21,15 @@ function validPort(port: number | null): port is number {
   return port !== null && Number.isInteger(port) && port >= 1 && port <= 65535;
 }
 
-function validPath(path: string): boolean {
-  return path.startsWith('/') && !/\s/.test(path);
+function pathError(path: string): string {
+  return path.startsWith('/') ? 'Use letters, digits and / . _ ~ % - in a path · Use Command for anything else' : 'A path starts with /';
 }
 
 /** What the row writes, or null while it is incomplete or wrong. */
 function build(row: Row): Health | null {
   if (row.mode === 'off') return { kind: 'off' };
   if (row.mode === 'web') {
-    return validPort(row.port) && validPath(row.path) ? { kind: 'web', path: row.path, port: row.port, timing: row.timing } : null;
+    return validPort(row.port) && validWebPath(row.path) ? { kind: 'web', path: row.path, port: row.port, timing: row.timing } : null;
   }
   return row.command.trim() === '' ? null : { command: row.command.trim(), kind: 'command', timing: row.timing };
 }
@@ -114,7 +114,7 @@ export function HealthSection({
 
   const row = pending ?? current;
   const portBad = row.mode === 'web' && row.port !== null && !validPort(row.port);
-  const pathBad = row.mode === 'web' && !validPath(row.path);
+  const pathBad = row.mode === 'web' && !validWebPath(row.path);
 
   const write = (next: Row) => {
     const health = build(next);
@@ -143,7 +143,7 @@ export function HealthSection({
     if (mode === row.mode) return;
     const base = { ...row, mode };
     // A web check turns into the command it is, so nothing is lost.
-    if (mode === 'command' && row.mode === 'web' && validPort(row.port) && validPath(row.path)) {
+    if (mode === 'command' && row.mode === 'web' && validPort(row.port) && validWebPath(row.path)) {
       write({ ...base, command: webCheckCommand(row.port, row.path) });
     } else {
       write(mode === 'web' ? { ...base, path: row.path || '/' } : base);
@@ -195,7 +195,7 @@ export function HealthSection({
           />
         </Space.Compact>
       )}
-      {pathBad && <Typography.Text type="danger">A path starts with /</Typography.Text>}
+      {pathBad && <Typography.Text type="danger">{pathError(row.path)}</Typography.Text>}
       {row.mode === 'command' && (
         <Input
           aria-label="Command"
