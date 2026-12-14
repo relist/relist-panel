@@ -164,6 +164,71 @@ volumes:
   });
 });
 
+describe('lastUseOf counts every use', () => {
+  const WEB = `services:
+  web:
+    image: nginx
+    volumes:
+      - cache:/cache
+`;
+  const TAIL = 'volumes:\n  cache:\n';
+  const removeFirst = (text: string) => {
+    let result: { lastUseOf: string | null } = { lastUseOf: 'x' };
+    applyEdit(text, (doc) => {
+      result = removeMount(doc, 'web', 0);
+    });
+    return result.lastUseOf;
+  };
+
+  it('counts another Service long-syntax volume row', () => {
+    const typed = `${WEB}  api:\n    image: x\n    volumes:\n      - type: volume\n        source: cache\n        target: /c\n${TAIL}`;
+    const untyped = `${WEB}  api:\n    image: x\n    volumes:\n      - source: cache\n        target: /c\n${TAIL}`;
+    expect(removeFirst(typed)).toBeNull();
+    expect(removeFirst(untyped)).toBeNull();
+  });
+
+  it('does not count a bind long-syntax row with the same source', () => {
+    const bind = `${WEB}  api:\n    image: x\n    volumes:\n      - type: bind\n        source: cache\n        target: /c\n${TAIL}`;
+    expect(removeFirst(bind)).toBe('cache');
+  });
+
+  it('treats an aliased volumes list as still in use', () => {
+    const text = `x: &v\n  - cache:/c\n${WEB}  api:\n    image: x\n    volumes: *v\n${TAIL}`;
+    expect(removeFirst(text)).toBeNull();
+  });
+
+  it('treats a merged Service as still in use', () => {
+    const text = `x: &d\n  volumes:\n    - cache:/c\n${WEB}  api:\n    <<: *d\n    image: x\n${TAIL}`;
+    expect(removeFirst(text)).toBeNull();
+  });
+
+  it('treats an aliased row as still in use', () => {
+    const text = `x: &r cache:/c\n${WEB}  api:\n    image: x\n    volumes:\n      - *r\n${TAIL}`;
+    expect(removeFirst(text)).toBeNull();
+  });
+});
+
+describe('interpolated source', () => {
+  it('reads a defaulted variable as one host source and keeps it byte-identical', () => {
+    const text = `services:
+  web:
+    image: nginx
+    volumes:
+      - \${DATA_DIR:-./data}:/data
+      - ./a:/a
+`;
+    expect(read(text)).toEqual({
+      kind: 'editable',
+      value: [
+        { kind: 'host', source: '${DATA_DIR:-./data}', target: '/data', mode: null },
+        { kind: 'host', source: './a', target: '/a', mode: null },
+      ],
+    });
+    const out = applyEdit(text, (doc) => setMount(doc, 'web', 1, { kind: 'host', source: './b', target: '/a', mode: null }));
+    expect(out).toBe(text.replace('./a:/a', './b:/a'));
+  });
+});
+
 describe('mayNeedApproval', () => {
   it.each([
     ['./data', false],

@@ -84,27 +84,59 @@ function ownSeq(doc: Document.Parsed, service: string): YAMLSeq | null {
   return isSeq(created) ? created : null;
 }
 
-/** Named volumes some Service in the file still mounts. */
-function namedInUse(doc: Document.Parsed): Set<string> {
+/**
+ * Named volumes some Service in the file still mounts. `unknown` is true when a
+ * Service's volumes cannot be read as its own plain list (alias or merge), so
+ * any volume may still be in use.
+ */
+function namedInUse(doc: Document.Parsed): { used: Set<string>; unknown: boolean } {
   const used = new Set<string>();
+  let unknown = false;
   const services = doc.get('services', true);
   if (!isMap(services)) {
-    return used;
+    return { used, unknown };
   }
   for (const pair of services.items) {
     const svc = pair.value;
-    const list = isMap(svc) ? svc.get('volumes', true) : null;
+    if (isAlias(svc)) {
+      unknown = true;
+      continue;
+    }
+    if (!isMap(svc)) {
+      continue;
+    }
+    const list = svc.get('volumes', true);
+    if (list === undefined) {
+      if (svc.items.some((item) => isScalar(item.key) && item.key.value === '<<')) {
+        unknown = true;
+      }
+      continue;
+    }
+    if (isAlias(list)) {
+      unknown = true;
+      continue;
+    }
     if (!isSeq(list)) {
       continue;
     }
     for (const item of list.items) {
-      const mount = parseItem(item);
-      if (mount.kind === 'named') {
-        used.add(mount.volume);
+      if (isAlias(item)) {
+        unknown = true;
+      } else if (isMap(item)) {
+        const type = item.get('type');
+        const source = item.get('source');
+        if ((type === undefined || type === 'volume') && typeof source === 'string') {
+          used.add(source);
+        }
+      } else {
+        const mount = parseItem(item);
+        if (mount.kind === 'named') {
+          used.add(mount.volume);
+        }
       }
     }
   }
-  return used;
+  return { used, unknown };
 }
 
 function declare(doc: Document.Parsed, mount: Writable): void {
@@ -129,7 +161,8 @@ function lastUse(doc: Document.Parsed, old: Mount | undefined): string | null {
   if (old?.kind !== 'named') {
     return null;
   }
-  return namedInUse(doc).has(old.volume) ? null : old.volume;
+  const { used, unknown } = namedInUse(doc);
+  return unknown || used.has(old.volume) ? null : old.volume;
 }
 
 export function addMount(doc: Document.Parsed, service: string, next: Writable): void {
