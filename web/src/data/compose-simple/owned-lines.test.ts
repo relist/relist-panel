@@ -48,6 +48,10 @@ describe('ownedLines', () => {
     expect(rows.some((r) => r.startLine === 15)).toBe(false);
   });
 
+  it('returns nothing for a file Simple mode refuses to tidy', () => {
+    expect(ownedLines('services:\n  web:\n    image: nginx\n    restart: always\n    environment:\n      A: 010\n')).toEqual([]);
+  });
+
   it('returns nothing for text that does not parse', () => {
     expect(ownedLines('services: [')).toEqual([]);
     expect(ownedLines('')).toEqual([]);

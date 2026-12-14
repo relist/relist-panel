@@ -1,4 +1,4 @@
-import { Document, isAlias, isMap, isScalar, parseDocument, Scalar, type YAMLMap } from 'yaml';
+import { Document, isAlias, isMap, isScalar, parseDocument, Scalar, visit, type YAMLMap } from 'yaml';
 
 import { lineDiff } from './diff';
 
@@ -18,6 +18,7 @@ export type Opened =
 
 const ROOT_MAP_MESSAGE = 'The file must be a map with a services key';
 const SERVICES_MAP_MESSAGE = 'services must be a map of Service names';
+const TIDY_CHANGES_VALUE_MESSAGE = 'Tidying the spacing would change a value · Edit in YAML';
 
 function indentOf(line: string): number {
   return line.length - line.trimStart().length;
@@ -26,6 +27,31 @@ function indentOf(line: string): number {
 function isContentLine(line: string): boolean {
   const trimmed = line.trim();
   return trimmed !== '' && !trimmed.startsWith('#');
+}
+
+/** Where the first `[` or `{` that opens a flow collection is, skipping `${…}`, quotes and comments; -1 if none. */
+function firstFlowOpen(line: string): number {
+  let quote: string | null = null;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (quote !== null) {
+      if (c === quote) quote = null;
+      else if (c === '\\' && quote === '"') i++;
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      quote = c;
+    } else if (c === '#' && (i === 0 || /\s/.test(line[i - 1]))) {
+      return -1;
+    } else if (c === '$' && line[i + 1] === '{') {
+      const close = line.indexOf('}', i + 2);
+      if (close < 0) return -1;
+      i = close;
+    } else if (c === '[' || c === '{') {
+      return i;
+    }
+  }
+  return -1;
 }
 
 /** Reads how the file is written, so a write puts back the same shape. */
@@ -58,10 +84,7 @@ export function detectFormat(text: string): FileFormat {
 
   let flowCollectionPadding = false;
   for (const line of lines) {
-    if (!isContentLine(line)) {
-      continue;
-    }
-    const open = line.search(/[[{]/);
+    const open = firstFlowOpen(line);
     if (open >= 0) {
       flowCollectionPadding = line[open + 1] === ' ';
       break;
@@ -94,7 +117,62 @@ export function openCompose(text: string): Opened {
     const line = offset === undefined ? null : text.slice(0, offset).split('\n').length;
     return { ok: false, message: SERVICES_MAP_MESSAGE, line };
   }
-  return { ok: true, doc, format: detectFormat(text) };
+  const format = detectFormat(text);
+  const changed = tidyChangedValueLine(text, writeCompose(doc, format));
+  if (changed !== undefined) {
+    return { ok: false, message: TIDY_CHANGES_VALUE_MESSAGE, line: changed };
+  }
+  return { ok: true, doc, format };
+}
+
+function scalarsOf(doc: Document): Scalar[] {
+  const out: Scalar[] = [];
+  visit(doc, {
+    Scalar(_key, node) {
+      out.push(node);
+    },
+  });
+  return out;
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a instanceof Date && b instanceof Date) return a.getTime() === b.getTime();
+  if (a instanceof Uint8Array && b instanceof Uint8Array) return a.length === b.length && a.every((byte, i) => byte === b[i]);
+  return Object.is(a, b);
+}
+
+function sourceOf(text: string, node: Scalar): string | null {
+  return node.range ? text.slice(node.range[0], node.range[1]).trim() : null;
+}
+
+/**
+ * The tidy prints numbers from their value, not their source (`0440` → `440`,
+ * `1e3` → `1e+3`), and compose reads some of them as YAML 1.1 (`0440` is
+ * octal there). undefined when every value reads the same before and after,
+ * under YAML 1.1 and 1.2, and every plain non-string keeps its text; else the
+ * line of the first value that changes, or null if the line is unknown.
+ */
+function tidyChangedValueLine(text: string, tidied: string): number | null | undefined {
+  if (tidied === text) {
+    return undefined;
+  }
+  const lineOf = (node: Scalar | undefined) => (node?.range ? text.slice(0, node.range[0]).split('\n').length : null);
+  for (const version of ['1.1', '1.2'] as const) {
+    const before = scalarsOf(parseDocument(text, { version }));
+    const after = scalarsOf(parseDocument(tidied, { version }));
+    if (before.length !== after.length) {
+      return null;
+    }
+    for (let i = 0; i < before.length; i++) {
+      const a = before[i];
+      const b = after[i];
+      const plainNonString = a.type === Scalar.PLAIN && typeof a.value !== 'string';
+      if (!sameValue(a.value, b.value) || (plainNonString && sourceOf(text, a) !== sourceOf(tidied, b))) {
+        return lineOf(a);
+      }
+    }
+  }
+  return undefined;
 }
 
 export function writeCompose(doc: Document, format: FileFormat): string {

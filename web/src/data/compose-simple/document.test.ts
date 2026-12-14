@@ -52,6 +52,41 @@ describe('tidyPreview', () => {
   });
 });
 
+describe('a tidy that would change a value', () => {
+  const svc = (body: string) => `services:\n  web:\n    image: nginx\n${body}`;
+
+  it.each([
+    ['an octal file mode', svc('    secrets:\n      - source: key\n        mode: 0440\n'), 6],
+    ['a leading-zero number', svc('    environment:\n      A: 010\n'), 5],
+    ['an exponent', svc('    environment:\n      A: 1e3\n'), 5],
+    ['a leading plus', svc('    environment:\n      A: +12\n'), 5],
+  ])('refuses %s, naming its line', (_name, text, line) => {
+    expect(openCompose(text)).toEqual({
+      ok: false,
+      message: 'Tidying the spacing would change a value · Edit in YAML',
+      line,
+    });
+    expect(() => applyEdit(text, () => {})).toThrow();
+  });
+
+  it('refuses even when only the spacing elsewhere is untidy', () => {
+    const text = svc('    environment:\n      A:   "x"\n      B: 0777\n');
+    expect(openCompose(text)).toMatchObject({ ok: false, line: 6 });
+  });
+
+  it('still offers a tidy that keeps every value', () => {
+    const text = svc('    environment:\n      A: "\\x41"\n      B:    two\n');
+    expect(openCompose(text).ok).toBe(true);
+    expect(tidyPreview(text)).not.toBeNull();
+  });
+
+  it('keeps a quoted number as written', () => {
+    const text = svc('    environment:\n      A: "0440"\n');
+    expect(openCompose(text).ok).toBe(true);
+    expect(tidyPreview(text)).toBeNull();
+  });
+});
+
 describe('detectFormat', () => {
   it('detects indent, sequence style and padding', () => {
     expect(detectFormat(fixtures.FOUR_SPACE)).toMatchObject({ indent: 4, indentSeq: true });
@@ -59,6 +94,12 @@ describe('detectFormat', () => {
     expect(detectFormat(fixtures.TWO_SPACE_SEQ_INDENTED)).toMatchObject({ indent: 2, indentSeq: true });
     expect(detectFormat('services:\n  a: { image: x }\n').flowCollectionPadding).toBe(true);
     expect(detectFormat('services:\n  a: {image: x}\n').flowCollectionPadding).toBe(false);
+  });
+
+  it('skips ${VAR}, quotes and comments when it looks for flow padding', () => {
+    const text = 'services:\n  web:\n    image: ${REGISTRY}/app # {x}\n    command: "a[b"\n    healthcheck:\n      test: [ "CMD", "true" ]\n';
+    expect(detectFormat(text).flowCollectionPadding).toBe(true);
+    expect(tidyPreview(text)).toBeNull();
   });
 
   it('detects line endings', () => {

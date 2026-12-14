@@ -1,6 +1,6 @@
 import { isMap, isScalar, isSeq, LineCounter, parseDocument, type Document } from 'yaml';
 
-import { ownedValue } from './document';
+import { openCompose, ownedValue } from './document';
 import { readHealth } from './health';
 import { readResources } from './resources';
 import { readRestart, type Restart } from './restart';
@@ -45,14 +45,14 @@ function memoryText(memory: Memory): string {
 /**
  * The line ranges the Simple form owns, one per editable section per Service,
  * for YAML mode to mark. Sections the form shows read-only are left out, and
- * so is a file that does not parse.
+ * so is a file Simple mode does not open.
  *
  * Who can reach it is left out: it depends on Domains, which YAML does not show.
  */
 export function ownedLines(text: string): OwnedLines[] {
   const lines = new LineCounter();
   const doc = parseDocument(text, { lineCounter: lines });
-  if (doc.errors.length > 0 || !isMap(doc.get('services', true))) {
+  if (doc.errors.length > 0 || !isMap(doc.get('services', true)) || !openCompose(text).ok) {
     return [];
   }
   const out: OwnedLines[] = [];

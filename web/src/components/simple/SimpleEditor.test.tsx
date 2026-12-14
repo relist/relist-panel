@@ -59,6 +59,11 @@ describe('SimpleEditor', () => {
     expect(onOpenYaml).toHaveBeenCalledWith();
   });
 
+  it('refuses a file whose tidy would change a value, naming the line', () => {
+    renderEditor('services:\n  web:\n    image: nginx\n    secrets:\n      - source: key\n        mode: 0440\n');
+    expect(screen.getByText("Simple mode can't read this file: Tidying the spacing would change a value · Edit in YAML (line 6)")).toBeTruthy();
+  });
+
   it('lists the keys only YAML mode shows and opens one in YAML', async () => {
     const user = userEvent.setup();
     const { onOpenYaml } = renderEditor('services:\n  web:\n    image: nginx\n    command: run\n');
