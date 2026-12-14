@@ -4,6 +4,7 @@ import { theme } from 'antd';
 import { useContext, useEffect, useState } from 'react';
 import { CODE_FONT_STACK, MONACO_THEME, ThemeModeContext } from '../app/theme';
 import type { OwnedLines } from '../data/compose-simple/owned-lines';
+import { buildOwnedDecorations } from './owned-decorations';
 import { EditorPending, useMonaco } from './MonacoGate';
 
 export const MONACO_OPTIONS = {
@@ -20,31 +21,28 @@ export const MONACO_OPTIONS = {
 
 const DECORATION_DEBOUNCE_MS = 200;
 
-/** Marks the lines the Simple form owns: a faint band plus a label after the line. */
+/** Marks the lines the Simple form owns: a faint band plus a label after the key line. */
 function useOwnedDecorations(editor: MonacoEditorApi.IStandaloneCodeEditor | undefined, decorations: OwnedLines[] | undefined) {
+  const [collection, setCollection] = useState<MonacoEditorApi.IEditorDecorationsCollection>();
+  // One collection per editor, kept across updates so the markers never blink.
   useEffect(() => {
     if (!editor || !decorations) return;
-    let collection: MonacoEditorApi.IEditorDecorationsCollection | undefined;
-    const timer = setTimeout(() => {
-      const lineCount = editor.getModel()?.getLineCount() ?? 0;
-      collection = editor.createDecorationsCollection(
-        decorations
-          .filter((d) => d.startLine <= lineCount)
-          .map((d) => ({
-            range: { startLineNumber: d.startLine, startColumn: 1, endLineNumber: Math.min(d.endLine, lineCount), endColumn: 1 },
-            options: {
-              isWholeLine: true,
-              className: d.warn ? 'relist-owned-line-warn' : 'relist-owned-line',
-              after: { content: d.label, inlineClassName: 'relist-owned-label' },
-            },
-          })),
-      );
-    }, DECORATION_DEBOUNCE_MS);
+    const created = editor.createDecorationsCollection();
+    setCollection(created);
     return () => {
-      clearTimeout(timer);
-      collection?.clear();
+      created.clear();
+      setCollection(undefined);
     };
-  }, [editor, decorations]);
+  }, [editor, decorations === undefined]);
+
+  useEffect(() => {
+    const model = editor?.getModel();
+    if (!collection || !decorations || !model) return;
+    const timer = setTimeout(() => {
+      collection.set(buildOwnedDecorations(decorations, model.getLineCount(), (line) => model.getLineMaxColumn(line)));
+    }, DECORATION_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [collection, editor, decorations]);
 }
 
 /**

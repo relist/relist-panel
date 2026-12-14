@@ -2,7 +2,6 @@ import { isMap, isScalar, isSeq, LineCounter, parseDocument, type Document } fro
 
 import { ownedValue } from './document';
 import { readHealth } from './health';
-import { readReach } from './reach';
 import { readResources } from './resources';
 import { readRestart, type Restart } from './restart';
 import { readRuns } from './runs';
@@ -48,8 +47,7 @@ function memoryText(memory: Memory): string {
  * for YAML mode to mark. Sections the form shows read-only are left out, and
  * so is a file that does not parse.
  *
- * Who can reach it cannot know about Domains here, so a Service with one reads
- * from its YAML (Only this Compose or Other Composes), never "The internet".
+ * Who can reach it is left out: it depends on Domains, which YAML does not show.
  */
 export function ownedLines(text: string): OwnedLines[] {
   const lines = new LineCounter();
@@ -84,11 +82,6 @@ export function ownedLines(text: string): OwnedLines[] {
       } else {
         push(keyRange(service, ['image']), `Image: ${runs.value.image}`);
       }
-    }
-
-    const reach = readReach(parsed, service, new Set());
-    if (reach.kind === 'editable') {
-      push(keyRange(service, ['networks']), `Who can reach it: ${reach.value === 'others' ? 'Other Composes' : 'Only this Compose'}`);
     }
 
     const health = readHealth(parsed, service);

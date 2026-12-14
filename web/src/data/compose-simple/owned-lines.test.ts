@@ -16,7 +16,8 @@ const TEXT = `services:
     command: run
   other:
     image: nginx
-    networks: *shared
+    networks:
+      - relist-network
 `;
 
 describe('ownedLines', () => {
@@ -39,6 +40,11 @@ describe('ownedLines', () => {
 
   it('leaves out keys the form does not own and read-only sections', () => {
     expect(rows.some((r) => r.startLine === 12)).toBe(false);
+    expect(rows.some((r) => r.startLine === 15)).toBe(false);
+  });
+
+  it('emits no Who can reach it row', () => {
+    expect(rows.some((r) => r.label.startsWith('Who can reach it'))).toBe(false);
     expect(rows.some((r) => r.startLine === 15)).toBe(false);
   });
 
