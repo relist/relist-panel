@@ -1,5 +1,5 @@
 import { Alert, Button, Flex, Form, Input, Modal, Radio, Space } from 'antd';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 
 import { folderToContext, parseFolderInput } from '../../data/compose-simple/folder';
 import type { Reach } from '../../data/compose-simple/reach';
@@ -73,10 +73,12 @@ function AddServiceForm({
     });
   };
 
+  const id = useId();
+
   return (
     <Form layout="vertical" onFinish={submit}>
-      <Form.Item help={nameError ?? undefined} label="Name" required validateStatus={nameError ? 'error' : undefined}>
-        <Input autoFocus onChange={(event) => setName(event.target.value)} placeholder="cache" value={name} />
+      <Form.Item help={nameError ?? undefined} htmlFor={`${id}-name`} label="Name" required validateStatus={nameError ? 'error' : undefined}>
+        <Input autoFocus id={`${id}-name`} onChange={(event) => setName(event.target.value)} placeholder="cache" value={name} />
       </Form.Item>
       <Form.Item label="What does it run">
         <Radio.Group
@@ -91,20 +93,21 @@ function AddServiceForm({
         />
       </Form.Item>
       {kind === 'image' ? (
-        <Form.Item label="Image" required>
-          <Input onChange={(event) => setImage(event.target.value)} placeholder="nginx:1.27" value={image} />
+        <Form.Item htmlFor={`${id}-image`} label="Image" required>
+          <Input id={`${id}-image`} onChange={(event) => setImage(event.target.value)} placeholder="nginx:1.27" value={image} />
         </Form.Item>
       ) : (
         source !== null && (
           <Form.Item
             extra={folder.ok ? `Written as ${folderToContext(folder.folder)}` : undefined}
             help={folder.ok ? undefined : folder.error}
+            htmlFor={`${id}-folder`}
             label="Folder in repo"
             validateStatus={folder.ok ? undefined : 'error'}
           >
             <Space.Compact block>
               <Space.Addon>{`${repoName(source.repoUrl)} /`}</Space.Addon>
-              <Input onChange={(event) => setFolderText(event.target.value)} value={folderText} />
+              <Input id={`${id}-folder`} onChange={(event) => setFolderText(event.target.value)} value={folderText} />
             </Space.Compact>
           </Form.Item>
         )
@@ -132,8 +135,8 @@ function AddServiceForm({
         />
       </Form.Item>
       {keeps && (
-        <Form.Item help={targetError ?? undefined} label="Folder inside the container" required validateStatus={targetError ? 'error' : undefined}>
-          <Input onChange={(event) => setTarget(event.target.value)} placeholder="/data" value={target} />
+        <Form.Item help={targetError ?? undefined} htmlFor={`${id}-target`} label="Folder inside the container" required validateStatus={targetError ? 'error' : undefined}>
+          <Input id={`${id}-target`} onChange={(event) => setTarget(event.target.value)} placeholder="/data" value={target} />
         </Form.Item>
       )}
       <Flex align="center" gap={8} justify="space-between">

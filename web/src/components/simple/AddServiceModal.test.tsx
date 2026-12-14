@@ -14,6 +14,15 @@ function renderModal(existing: string[] = ['web']) {
 }
 
 describe('AddServiceModal', () => {
+  it('names each text box by its label', async () => {
+    const user = userEvent.setup();
+    renderModal();
+    expect(screen.getByLabelText('Name')).toBe(screen.getByPlaceholderText('cache'));
+    expect(screen.getByRole('textbox', { name: 'Image' })).toBe(screen.getByPlaceholderText('nginx:1.27'));
+    await user.click(screen.getByText('Yes, in a named volume'));
+    expect(screen.getByLabelText('Folder inside the container')).toBe(screen.getByPlaceholderText('/data'));
+  });
+
   it('rejects a name that breaks the pattern and disables OK', async () => {
     const user = userEvent.setup();
     renderModal();
