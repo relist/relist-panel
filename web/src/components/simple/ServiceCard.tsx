@@ -3,8 +3,11 @@ import type { Document } from 'yaml';
 
 import type { ComposeService, ComposeSource, Domain } from '../../data/types';
 import { EnvironmentSection } from './sections/EnvironmentSection';
+import { HealthSection } from './sections/HealthSection';
 import { MoreSection } from './sections/MoreSection';
 import { ReachSection } from './sections/ReachSection';
+import { RestartSection } from './sections/RestartSection';
+import { ResourcesSection } from './sections/ResourcesSection';
 import { RunsSection } from './sections/RunsSection';
 import { StorageSection } from './sections/StorageSection';
 import type { OpenYamlAt, SectionProps } from './SimpleEditor';
@@ -62,6 +65,9 @@ export function ServiceCard({
         <ReachSection {...base} domainsLoading={domainsLoading} enabledDomains={enabledDomains} names={names} onOpenDomains={onOpenDomains} />
         <EnvironmentSection composeId={composeId} onOpenVariables={onOpenVariables} service={service} />
         <StorageSection {...base} />
+        <HealthSection {...base} health={fact && fact.health !== 'none' ? fact.health : null} zeroDowntimeOn={zeroDowntime} />
+        <ResourcesSection {...base} />
+        <RestartSection {...base} />
         <MoreSection doc={doc} onOpenYaml={onOpenYaml} service={service} />
       </Flex>
     </Card>

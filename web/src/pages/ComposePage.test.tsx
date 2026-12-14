@@ -76,6 +76,8 @@ function renderPage(composeId = 7, tab?: string) {
 }
 
 beforeEach(() => {
+  // The Simple form is slow to render in jsdom; only the Editor mode tests need it.
+  localStorage.setItem('relist.composeEditorMode', 'yaml');
   vi.spyOn(api, 'authStatus').mockResolvedValue({ authenticated: true });
   vi.spyOn(api, 'listProjects').mockResolvedValue([{
     createdAt: '2026-10-12T00:00:00Z', description: '', environmentCount: 1, environments: [], id: 1,
@@ -94,7 +96,7 @@ beforeEach(() => {
   vi.spyOn(api, 'listZeroDowntime').mockResolvedValue([]);
 });
 
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
 
 describe('Compose Source loading', () => {
   it('keeps the current Compose error and Retry after an old Compose succeeds', async () => {
