@@ -82,6 +82,19 @@ describe('useDiskPressure', () => {
     expect(api.hostMetrics).toHaveBeenCalledTimes(4);
   });
 
+  it('judges a reading that arrives between clock ticks by the time it arrived', async () => {
+    vi.mocked(api.hostMetrics).mockImplementation(async () => payload(700));
+    render(<SWRConfig value={{ provider: () => new Map() }}><Reading /><Refresh /></SWRConfig>);
+    await tick();
+    expect(screen.getByText('healthy 70')).toBeTruthy();
+    // The page's 10s clock has not ticked (a throttled tab, or a read just
+    // before the tick), but a new read brings a sample taken 15s later.
+    vi.setSystemTime(115_000);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await tick();
+    expect(screen.getByText('healthy 70')).toBeTruthy();
+  });
+
   it('marks an unchanged sample stale even when requests keep succeeding', async () => {
     vi.mocked(api.hostMetrics).mockResolvedValue(payload(700));
     render(<SWRConfig value={{ provider: () => new Map() }}><Reading /></SWRConfig>);
