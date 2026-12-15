@@ -106,7 +106,7 @@ function AddServiceForm({
             validateStatus={folder.ok ? undefined : 'error'}
           >
             <Space.Compact block>
-              <Space.Addon>{`${repoName(source.repoUrl)} /`}</Space.Addon>
+              <Space.Addon>{repoName(source.repoUrl)}</Space.Addon>
               <Input id={`${id}-folder`} onChange={(event) => setFolderText(event.target.value)} value={folderText} />
             </Space.Compact>
           </Form.Item>

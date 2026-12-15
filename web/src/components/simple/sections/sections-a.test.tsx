@@ -63,7 +63,8 @@ describe('RunsSection', () => {
     const user = userEvent.setup();
     const h = harness(build);
     render(<RunsSection {...h} doc={open(build)} onConnectSource={vi.fn()} service="web" source={source} />);
-    expect(screen.getByText('acme/shop /')).toBeTruthy();
+    expect(screen.getByText('acme/shop')).toBeTruthy();
+    expect(screen.queryByText('acme/shop /')).toBeNull();
     await user.type(screen.getByRole('textbox', { name: 'Folder in repo' }), 'services/api');
     expect(h.texts.at(-1)).toContain('build: ./src/services/api');
     expect(h.onInvalid).toHaveBeenLastCalledWith('folder', false);
@@ -261,13 +262,37 @@ describe('ReachSection', () => {
     expect(h.texts.at(-1)).toContain('- relist-network');
   });
 
-  it('disables the other two cards when a Domain reaches it', () => {
-    render(<ReachSection {...harness(text)} doc={open(text)} enabledDomains={[domain]} names={names} onOpenDomains={vi.fn()} service="web" />);
-    expect(screen.getByLabelText(/Only this Compose/).hasAttribute('disabled')).toBe(true);
-    expect(screen.getByLabelText(/Other Composes/).hasAttribute('disabled')).toBe(true);
-    expect(screen.getAllByText('Joins relist-network through its Domain')).toHaveLength(2);
+  it('marks the other two cards as included when a Domain reaches it', async () => {
+    const user = userEvent.setup();
+    const onOpenDomains = vi.fn();
+    render(<ReachSection {...harness(text)} doc={open(text)} enabledDomains={[domain]} names={names} onOpenDomains={onOpenDomains} service="web" />);
+    // Only The internet is a choice; the other two are shown as included, with a check mark.
+    const radios = within(screen.getByRole('radiogroup', { name: 'Who can reach it' })).getAllByRole('radio');
+    expect(radios).toHaveLength(1);
+    expect(radios[0].closest('label')?.textContent).toContain('The internet');
+    expect((radios[0] as HTMLInputElement).checked).toBe(true);
+    const only = screen.getByRole('group', { name: 'Only this Compose' });
+    expect(only.textContent).toBe('Only this ComposeIncluded, since web has a Domain.');
+    expect(only.querySelector('[aria-label="check-circle"]')).not.toBeNull();
+    // Radio.Group sets font-size 0; a card that is not a radio sets its own, or its title and mark vanish.
+    expect(only.style.fontSize).not.toBe('');
+    const others = screen.getByRole('group', { name: 'Other Composes' });
+    expect(others.textContent).toContain('Included, since web has a Domain. Other Composes call it:');
+    expect(others.textContent).toContain('web.shop.production.my-saas.internal');
+    expect(others.querySelector('[aria-label="check-circle"]')).not.toBeNull();
+    expect(screen.queryByText('Joins relist-network through its Domain')).toBeNull();
     expect(screen.getByText('shop.example.com → 8080')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Manage in Domains' })).toBeTruthy();
+    expect(screen.getByText('This Compose and other Composes can reach it too.')).toBeTruthy();
+    expect(screen.getByText(/To limit who can reach web, turn its Domain off in/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Domains' }));
+    await user.click(screen.getByRole('button', { name: 'Manage in Domains' }));
+    expect(onOpenDomains).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows no included cards or limit line without a Domain', () => {
+    render(<ReachSection {...harness(text)} doc={open(text)} enabledDomains={[]} names={names} onOpenDomains={vi.fn()} service="web" />);
+    expect(screen.queryByText(/Included, since/)).toBeNull();
+    expect(screen.queryByText(/To limit who can reach/)).toBeNull();
   });
 
   it('opens Domains instead of writing when there is none', async () => {
