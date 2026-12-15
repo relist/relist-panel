@@ -38,7 +38,10 @@ test('edit a Compose in Simple mode, save, deploy, preview, and see it in YAML',
   // An Admin with nothing stored starts in Simple.
   const mode = page.locator('.ant-segmented').filter({ hasText: 'YAML' }).filter({ hasText: 'Simple' });
   await expect(mode.locator('.ant-segmented-item-selected')).toHaveText('Simple');
-  await expect(page.getByText('Services · 2')).toBeVisible();
+  // On a wide screen the Services list is a card in the side column, outside the editor card.
+  const servicesCard = page.getByRole('region', { name: 'Services · 2' });
+  await expect(servicesCard).toBeVisible();
+  await expect(page.locator('.ant-card').filter({ hasText: 'docker-compose.yml' }).getByRole('region', { name: 'Services · 2' })).toHaveCount(0);
 
   // web: a web-address health check and a memory limit.
   await page.getByRole('menuitem', { name: /^web/ }).click();

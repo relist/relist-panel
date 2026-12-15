@@ -173,6 +173,8 @@ export function ComposePage() {
   // A non-admin never sees Simple: the file is read-only for them.
   const yamlTargetRef = useRef<OpenYamlAt | undefined>(undefined);
   const [editorMode, setEditorModeState] = useState<EditorMode>(() => (canEditFile ? readEditorMode() : 'yaml'));
+  // On wide screens Simple mode's Services list sits at the top of the side column, so the form gets the editor's width.
+  const [servicesSlot, setServicesSlot] = useState<HTMLDivElement | null>(null);
   const setEditorMode = (mode: EditorMode) => {
     setEditorModeState(mode);
     // A pending Open-in-YAML target belongs to onOpenYaml alone; any other switch drops it.
@@ -1023,6 +1025,7 @@ export function ComposePage() {
                         policy={policy.data}
                         project={project}
                         services={services}
+                        servicesTarget={screens.lg ? servicesSlot : null}
                         setDraft={setDraft}
                         source={currentSource}
                         zeroDowntime={zeroDowntimeStatus?.composeId === compose.id ? zeroDowntimeStatus.services : undefined}
@@ -1053,6 +1056,7 @@ export function ComposePage() {
 
                 <Col lg={9} xs={24}>
                   <Flex gap={LAYOUT.gutterSmall} vertical>
+                    {canEditFile && editorMode === 'simple' && screens.lg && <div ref={setServicesSlot} />}
                     <Card
                       extra={
                         <Tooltip title="Re-read container status from the host">

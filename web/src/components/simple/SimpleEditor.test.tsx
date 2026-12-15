@@ -53,6 +53,36 @@ describe('SimpleEditor', () => {
     expect(document.querySelector('.ant-card-head-title')?.textContent).toContain('db');
   });
 
+  it('puts the Services in a card of their own where the page gives them a place', async () => {
+    const user = userEvent.setup();
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    const { container } = render(
+      <SimpleEditor
+        compose={compose}
+        draft={'services:\n  web:\n    image: nginx\n  db:\n    image: postgres\n'}
+        environment={{ id: 2, name: 'production' } as Environment}
+        onConnectSource={vi.fn()}
+        onOpenDomains={vi.fn()}
+        onOpenVariables={vi.fn()}
+        onOpenYaml={vi.fn()}
+        project={{ id: 1, name: 'my-saas' } as Project}
+        services={[]}
+        servicesTarget={target}
+        setDraft={vi.fn()}
+        source={null}
+      />,
+      { wrapper: App },
+    );
+    const card = within(target).getByRole('region', { name: 'Services · 2' });
+    expect(within(container).queryByText('Services · 2')).toBeNull();
+    expect(within(card).getByRole('button', { name: '+ Add a service' })).toBeTruthy();
+    // Picking in the card still drives the form in the editor.
+    await user.click(within(card).getByText('db'));
+    expect(container.querySelector('.ant-card-head-title')?.textContent).toContain('db');
+    target.remove();
+  });
+
   it('refuses a file it cannot read and goes back to YAML', async () => {
     const user = userEvent.setup();
     const { onOpenYaml } = renderEditor('services:\n  - web\n');
