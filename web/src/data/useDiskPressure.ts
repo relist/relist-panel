@@ -9,7 +9,13 @@ export function useDiskPressure(enabled: boolean) {
   const mounted = useRef(true);
   const enabledNow = useRef(enabled);
   const [now, setNow] = useState(Date.now);
-  const { data, error } = useSWR(enabled ? '/api/host/metrics?window=15m' : null, () => api.hostMetrics('15m'), {
+  // Each read keeps the time it arrived: the clock below ticks only every
+  // 10s, and a fresh sample judged by a clock up to 10s old looks like one
+  // from the future, which diskPressure rejects as no reading.
+  const { data, error } = useSWR(enabled ? '/api/host/metrics?window=15m' : null, async () => ({
+    metrics: await api.hostMetrics('15m'),
+    receivedAt: Date.now(),
+  }), {
     dedupingInterval: 1000,
     refreshInterval: DISK_POLL_MS,
     revalidateOnMount: true,
@@ -38,5 +44,5 @@ export function useDiskPressure(enabled: boolean) {
     const clock = setInterval(() => setNow(Date.now()), DISK_POLL_MS);
     return () => { clearInterval(clock); clearTimeout(retryTimer.current); };
   }, [enabled]);
-  return diskPressure(enabled ? data : undefined, enabled ? error : undefined, now);
+  return diskPressure(enabled ? data?.metrics : undefined, enabled ? error : undefined, Math.max(now, data?.receivedAt ?? 0));
 }
