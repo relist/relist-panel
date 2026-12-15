@@ -1,5 +1,6 @@
 import { Alert, App, Button, Flex } from 'antd';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { Document } from 'yaml';
 
 import type { ComposePolicy } from '../../data/api';
@@ -38,6 +39,8 @@ export type SimpleEditorProps = {
   onOpenYaml(at?: OpenYamlAt): void;
   onOpenDomains(service: string): void;
   onOpenVariables(): void;
+  /** Where the page wants the Services list, as a Card of its own (its side column on wide screens); without one the list sits beside the form. */
+  servicesTarget?: HTMLElement | null;
 };
 
 /** Every section component takes these. */
@@ -50,7 +53,7 @@ export type SectionProps = {
   onInvalid(field: string, invalid: boolean): void;
 };
 
-/** The form over docker-compose.yml: the file's Services on the left, the selected one's Card beside them. */
+/** The form over docker-compose.yml: the file's Services, and the selected one's Card. */
 export function SimpleEditor({
   compose,
   draft,
@@ -62,6 +65,7 @@ export function SimpleEditor({
   policy,
   project,
   services,
+  servicesTarget,
   setDraft,
   source,
   zeroDowntime,
@@ -156,16 +160,21 @@ export function SimpleEditor({
     });
   };
 
+  const list = (
+    <ServiceList
+      facts={services}
+      framed={Boolean(servicesTarget)}
+      names={names}
+      toCheck={toCheck}
+      onAdd={() => setAdding(true)}
+      onSelect={setPicked}
+      selected={selected}
+    />
+  );
+
   return (
     <Flex gap={16} style={{ padding: 16 }}>
-      <ServiceList
-        facts={services}
-        names={names}
-        toCheck={toCheck}
-        onAdd={() => setAdding(true)}
-        onSelect={setPicked}
-        selected={selected}
-      />
+      {servicesTarget ? createPortal(list, servicesTarget) : list}
       <div style={{ flex: 1, minWidth: 0 }}>
         {selected !== undefined && (
           <ServiceCard
