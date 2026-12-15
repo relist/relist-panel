@@ -63,7 +63,8 @@ describe('RunsSection', () => {
     const user = userEvent.setup();
     const h = harness(build);
     render(<RunsSection {...h} doc={open(build)} onConnectSource={vi.fn()} service="web" source={source} />);
-    expect(screen.getByText('acme/shop /')).toBeTruthy();
+    expect(screen.getByText('acme/shop')).toBeTruthy();
+    expect(screen.queryByText('acme/shop /')).toBeNull();
     await user.type(screen.getByRole('textbox', { name: 'Folder in repo' }), 'services/api');
     expect(h.texts.at(-1)).toContain('build: ./src/services/api');
     expect(h.onInvalid).toHaveBeenLastCalledWith('folder', false);

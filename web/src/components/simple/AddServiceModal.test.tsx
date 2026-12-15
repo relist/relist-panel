@@ -5,6 +5,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
+import type { ComposeSource } from '../../data/types';
 import { AddServiceModal } from './AddServiceModal';
 
 function renderModal(existing: string[] = ['web']) {
@@ -14,6 +15,15 @@ function renderModal(existing: string[] = ['web']) {
 }
 
 describe('AddServiceModal', () => {
+  it('shows the repo name before the folder, with no slash after it', async () => {
+    const user = userEvent.setup();
+    const source = { repoUrl: 'https://github.com/acme/shop.git', sparsePaths: [] } as unknown as ComposeSource;
+    render(<AddServiceModal existing={['web']} onAdd={vi.fn()} onCancel={vi.fn()} open source={source} />);
+    await user.click(screen.getByText('Build from Source'));
+    expect(screen.getByText('acme/shop')).toBeTruthy();
+    expect(screen.queryByText('acme/shop /')).toBeNull();
+  });
+
   it('names each text box by its label', async () => {
     const user = userEvent.setup();
     renderModal();

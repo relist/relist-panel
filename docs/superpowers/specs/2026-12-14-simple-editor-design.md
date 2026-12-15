@@ -111,7 +111,7 @@ and is never rewritten.
    - **Image** owns `image:` and is a text input.
    - **Build from Source** owns `build:`. It has two fields:
      - **Folder in repo** is a `Space.Compact` with a `Space.Addon` showing
-       the repo name (for example `acme/shop /`) and an input. The user types
+       the repo name (for example `acme/shop`, with no slash after it) and an input. The user types
        a repo-relative path. The form writes `./src/<path>`, or `./src` when
        empty. The help text says "Written as ./src/services/api".
      - **Dockerfile** is an input. Empty means `Dockerfile`.

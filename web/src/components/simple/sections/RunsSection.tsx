@@ -179,7 +179,7 @@ export function RunsSection({
             validateStatus={folderFlag ? 'error' : undefined}
           >
             <Space.Compact block>
-              <Space.Addon>{`${repoName(source.repoUrl)} /`}</Space.Addon>
+              <Space.Addon>{repoName(source.repoUrl)}</Space.Addon>
               <Input
                 aria-label="Folder in repo"
                 onChange={(event) => changeFolder(event.target.value)}
