@@ -11,8 +11,8 @@ func TestKnownVersionIsHighestEmbeddedMigration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("KnownVersion() error = %v", err)
 	}
-	if got != 60 {
-		t.Fatalf("KnownVersion() = %d, want 60", got)
+	if got != 61 {
+		t.Fatalf("KnownVersion() = %d, want 61", got)
 	}
 }
 
