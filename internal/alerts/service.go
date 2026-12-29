@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"log"
+	"sync/atomic"
 	"time"
 
 	"relist-panel/internal/safely"
@@ -11,7 +12,8 @@ import (
 
 // Deps is what a Service works with.
 type Deps struct {
-	Store *Store
+	Store  *Store
+	Client Client
 	// PanelURL is what links in messages start with, "" for no links.
 	PanelURL string
 	// MigrationLocked reports a server Migration's lock, Migrated included.
@@ -27,6 +29,9 @@ type Service struct {
 	d Deps
 	// wake has room for one: a Notification was queued since the sender looked.
 	wake chan struct{}
+	// working counts what WaitIdle waits for.
+	working atomic.Int32
+	out     outbox
 }
 
 func New(d Deps) *Service {
@@ -39,7 +44,8 @@ func New(d Deps) *Service {
 	if d.UpdateLocked == nil {
 		d.UpdateLocked = func() bool { return false }
 	}
-	return &Service{d: d, wake: make(chan struct{}, 1)}
+	return &Service{d: d, wake: make(chan struct{}, 1),
+		out: outbox{free: map[int64]time.Time{}, unsaved: map[int64]func(context.Context) error{}}}
 }
 
 func (s *Service) wakeSender() {
