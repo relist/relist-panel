@@ -74,6 +74,10 @@ type Deps struct {
 	// DatabaseJobs is waited for too: a Database Backup or restore must not
 	// be cut off by the restart. Its gate keeps new ones from starting.
 	DatabaseJobs ScanWaiter
+	// Alerts is waited for last: cut off, a Notification on its way would be
+	// sent again after the restart. The update lock keeps new ones from
+	// starting.
+	Alerts ScanWaiter
 	// WaitingOn says what the update lock waits for: "Deployment api #3", a
 	// vulnerability scan, or "" when nothing.
 	WaitingOn func() string

@@ -10,13 +10,17 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"relist-panel/internal/alerts"
+	"relist-panel/internal/composes"
 	"relist-panel/internal/databases"
 	"relist-panel/internal/httpapi"
+	"relist-panel/internal/migration"
 	"relist-panel/internal/vulnscan"
+	"relist-panel/internal/watch"
 )
 
 func TestAlertRoutesAreAdminOnly(t *testing.T) {
@@ -220,5 +224,108 @@ func TestNewCriticalCVEsRaiseAnAlert(t *testing.T) {
 	want := alertRow{Kind: "critical_vulnerability", Subject: "vulnerabilities", Title: "1 new Critical CVE", Text: "CVE-1, in web:a, web:b", Path: "/vulnerabilities"}
 	if len(got) != 1 || got[0] != want {
 		t.Errorf("alerts = %+v\nwant %+v", got, want)
+	}
+}
+
+// watchedEngine is an Engine with no Containers that counts its readings.
+type watchedEngine struct {
+	composes.ContainerEngine
+	reads *atomic.Int32
+}
+
+func (e watchedEngine) WatchedContainers(context.Context, func(string) bool) ([]watch.Container, error) {
+	e.reads.Add(1)
+	return nil, nil
+}
+
+func TestThePanelRunsTheWatcher(t *testing.T) {
+	for name, lock := range map[string]bool{"": false, " under a Migration lock": true} {
+		t.Run("expired certificate"+name, func(t *testing.T) {
+			server := newTestServer(t)
+			server.stopWorker()
+			if _, err := server.db.Exec(`INSERT INTO certificates (id, name, certificate_pem, private_key_pem, sans, issuer, not_after, created_at, updated_at)
+				VALUES (5, 'example', 'x', 'x', '[]', '', 1700000000, 1, 1)`); err != nil {
+				t.Fatal(err)
+			}
+			if lock {
+				if err := migration.NewStore(server.db, nil).SetLock(t.Context(), migration.StepMigrated, migration.LockState{}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			reads := new(atomic.Int32)
+			ctx, cancel := context.WithCancel(context.Background())
+			_, wait := httpapi.NewHandler(ctx, httpapi.Deps{DB: server.db, Runner: server.runner, DataDir: server.dataDir,
+				Engine: watchedEngine{reads: reads}, Migration: &migration.Options{Restart: func() {}}})
+			t.Cleanup(func() { cancel(); wait() })
+			if lock {
+				time.Sleep(200 * time.Millisecond) // the first pass comes at once
+				if got := waitAlerts(t, server.db, 0); len(got) != 0 || reads.Load() != 0 {
+					t.Errorf("alerts = %+v after %d readings, want none of either", got, reads.Load())
+				}
+				return
+			}
+			got := waitAlerts(t, server.db, 1)
+			want := alertRow{Kind: "certificate_expiring", Subject: "certificate:5", Title: "Certificate expired: example", Text: "Expired on 14 Nov 2023", Path: "/certificates"}
+			if len(got) != 1 || got[0] != want {
+				t.Errorf("alerts = %+v\nwant %+v", got, want)
+			}
+		})
+	}
+}
+
+// A Deployment a restart interrupts has failed, and the Admins hear of it,
+// unless a server Migration holds the lock: it stopped the panel on purpose,
+// and both hosts would tell.
+func TestDeploymentFailureReachesTheOutbox(t *testing.T) {
+	for name, lock := range map[string]bool{"told": false, "quiet under a Migration lock": true} {
+		t.Run(name, func(t *testing.T) {
+			server := newDeploymentsServer(t)
+			f := newDeploymentsFixture(t, server, "My SaaS", "shop", plainYAML)
+			response := server.request(t, http.MethodPost, "/api/notification-channels", map[string]any{"name": "Ops", "type": "webhook",
+				"webhook": map[string]any{"url": "http://127.0.0.1:1/"}})
+			response.Body.Close()
+			server.stopWorker()
+			if _, err := server.db.Exec(`INSERT INTO deployments (compose_id, number, mode, status, queued_at, started_at) VALUES (?, 1, 'deploy', 'running', 1, 1)`, f.compose.ID); err != nil {
+				t.Fatal(err)
+			}
+			if lock {
+				if err := migration.NewStore(server.db, nil).SetLock(t.Context(), migration.StepMigrated, migration.LockState{}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			server.restartWithMigration(t)
+			for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+				var status string
+				if err := server.db.QueryRow(`SELECT status FROM deployments`).Scan(&status); err != nil {
+					t.Fatal(err)
+				}
+				if status == "failed" {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("the Deployment is %s", status)
+				}
+			}
+			if lock { // the API is closed too
+				time.Sleep(200 * time.Millisecond)
+				if got := waitAlerts(t, server.db, 0); len(got) != 0 {
+					t.Errorf("alerts = %+v", got)
+				}
+				return
+			}
+			waitAlerts(t, server.db, 1)
+			response = server.request(t, http.MethodGet, "/api/alerts", nil)
+			defer response.Body.Close()
+			raw, _ := io.ReadAll(response.Body)
+			var page struct {
+				Items []struct {
+					Title         string
+					Notifications []struct{ Channel, Status string }
+				}
+			}
+			if err := json.Unmarshal(raw, &page); err != nil || len(page.Items) != 1 || page.Items[0].Title != "Deployment failed: shop #1" || len(page.Items[0].Notifications) != 1 {
+				t.Errorf("GET /api/alerts = %d %s", response.StatusCode, raw)
+			}
+		})
 	}
 }

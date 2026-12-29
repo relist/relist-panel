@@ -333,6 +333,12 @@ func NewHandler(ctx context.Context, d Deps) (http.Handler, func()) {
 		puDeps.DatabaseJobs = databaseService
 		backupDestinations.WithFileRemover(databaseService.RemoveFiles)
 	}
+	watcher := newWatcher(d, alertService, queue.IsRunning, databaseService, func() bool { return panelUpdates.Locked() })
+	if watcher != nil {
+		puDeps.Alerts = waitAll{watcher, alertService}
+	} else {
+		puDeps.Alerts = alertService
+	}
 	panelUpdates = panelupdate.New(puDeps)
 	if err := panelUpdates.StartLocked(ctx); err != nil {
 		log.Printf("panelupdate: start locked: %v", err)
@@ -448,6 +454,14 @@ func NewHandler(ctx context.Context, d Deps) (http.Handler, func()) {
 				directAccessService.Run(ctx) // reconciles at start and every minute
 			}()
 		}
+	}
+	if watcher != nil {
+		// After HoldJobs: the first pass must find the Databases busy.
+		worker.Add(1)
+		go func() {
+			defer worker.Done()
+			watcher.Run(ctx)
+		}()
 	}
 	composevariables.New(db).RegisterRoutes(mux)
 	variablesets.New(db).RegisterRoutes(mux)

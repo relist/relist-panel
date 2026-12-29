@@ -126,6 +126,12 @@ func (s *Service) waitIdle(ctx context.Context, q *quiesceState) {
 			return
 		}
 	}
+	if s.d.Alerts != nil {
+		if err := s.d.Alerts.WaitIdle(ctx); err != nil {
+			log.Printf("panelupdate: wait for the Notification being sent: %v", err)
+			return
+		}
+	}
 	q.idle.Store(true)
 }
 
