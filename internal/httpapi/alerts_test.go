@@ -16,6 +16,7 @@ import (
 	"relist-panel/internal/alerts"
 	"relist-panel/internal/databases"
 	"relist-panel/internal/httpapi"
+	"relist-panel/internal/vulnscan"
 )
 
 func TestAlertRoutesAreAdminOnly(t *testing.T) {
@@ -197,6 +198,26 @@ INSERT INTO database_backups (database_id, trigger, scope, logical_name, status,
 	got := waitAlerts(t, server.db, 1)
 	want := alertRow{Kind: "backup_failed", Subject: "database:4", Title: "Scheduled backup failed: Shop",
 		Text: "The panel stopped during the run", Path: "/databases/4?tab=backups"}
+	if len(got) != 1 || got[0] != want {
+		t.Errorf("alerts = %+v\nwant %+v", got, want)
+	}
+}
+
+func TestNewCriticalCVEsRaiseAnAlert(t *testing.T) {
+	server := newTestServer(t)
+	server.stopWorker()
+	for _, id := range []string{"sha256:a", "sha256:b"} {
+		if err := vulnscan.NewStore(server.db).RecordScan(t.Context(), id, "web:"+id[len(id)-1:], vulnscan.Report{Findings: []vulnscan.Finding{
+			{VulnID: "CVE-1", PkgName: "p", Severity: vulnscan.SeverityCritical}}}, "db1", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	_, wait := httpapi.NewHandler(ctx, httpapi.Deps{DB: server.db, Runner: server.runner, DataDir: server.dataDir,
+		VulnScanner: nopScanner{}, VulnInUse: noImages{}})
+	t.Cleanup(func() { cancel(); wait() })
+	got := waitAlerts(t, server.db, 1)
+	want := alertRow{Kind: "critical_vulnerability", Subject: "vulnerabilities", Title: "1 new Critical CVE", Text: "CVE-1, in web:a, web:b", Path: "/vulnerabilities"}
 	if len(got) != 1 || got[0] != want {
 		t.Errorf("alerts = %+v\nwant %+v", got, want)
 	}

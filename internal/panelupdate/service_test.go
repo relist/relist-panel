@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -454,4 +455,45 @@ func TestVersionOrder(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestOnAvailable(t *testing.T) {
+	ctx := context.Background()
+	s, rel := newService(t, "1.3.0")
+	var told []string
+	s.d.OnAvailable = func(ctx context.Context, version string) {
+		if got := availableVersion(t, s); got != version {
+			t.Errorf("told of %s while %q is stored", version, got)
+		}
+		told = append(told, version)
+	}
+	want := func(versions ...string) {
+		t.Helper()
+		if !slices.Equal(told, versions) {
+			t.Fatalf("told of %v, want %v", told, versions)
+		}
+	}
+	rel.publish(manifestJSON("1.3.0"))
+	if err := s.CheckNow(ctx); err != nil {
+		t.Fatal(err)
+	}
+	want()
+	rel.publish(manifestJSON("1.4.0"))
+	var locked atomic.Bool
+	s.SetLocked(locked.Load)
+	locked.Store(true)
+	if err := s.CheckNow(ctx); err != ErrBusy {
+		t.Fatal(err)
+	}
+	want()
+	locked.Store(false)
+	if err := s.CheckNow(ctx); err != nil {
+		t.Fatal(err)
+	}
+	want("1.4.0")
+	rel.fail.Store(true)
+	if err := s.CheckNow(ctx); err == nil {
+		t.Fatal("the check did not fail")
+	}
+	want("1.4.0")
 }

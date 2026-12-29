@@ -176,6 +176,10 @@ func TestPanicInOnFailedIsContained(t *testing.T) {
 		}
 		return nil, nil
 	}
+	interrupted := h.enqueue(h.b, ModeDeploy)
+	if err := h.store.Start(t.Context(), interrupted.ID, []string{"deploy"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	first, second := h.enqueue(h.a, ModeDeploy), h.enqueue(h.b, ModeDeploy)
 	h.start()
 	if d := h.waitSettled(h.b, second.Number); d.Status != StatusSucceeded {

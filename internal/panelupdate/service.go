@@ -77,6 +77,9 @@ type Deps struct {
 	// WaitingOn says what the update lock waits for: "Deployment api #3", a
 	// vulnerability scan, or "" when nothing.
 	WaitingOn func() string
+	// OnAvailable, if set, is called after each good check that leaves a newer
+	// version to install.
+	OnAvailable func(ctx context.Context, version string)
 	// After returns a channel that fires after d. Nil means time.After.
 	After func(d time.Duration) <-chan time.Time
 }
@@ -210,7 +213,15 @@ func (s *Service) CheckNow(ctx context.Context) error {
 	if s.isLocked() { // the lock came on during the fetch: write nothing
 		return ErrBusy
 	}
-	return s.d.Store.RecordSuccess(ctx, now, keep, keepSig)
+	if err := s.d.Store.RecordSuccess(ctx, now, keep, keepSig); err != nil || s.d.OnAvailable == nil {
+		return err
+	}
+	if m, err := s.Available(ctx); err != nil {
+		log.Printf("panelupdate: read the available version: %v", err)
+	} else if m != nil {
+		s.d.OnAvailable(ctx, m.Version)
+	}
+	return nil
 }
 
 // best picks what to store: the stored result or the candidate, whichever is

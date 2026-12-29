@@ -246,7 +246,7 @@ func NewHandler(ctx context.Context, d Deps) (http.Handler, func()) {
 	// vulnService is set before the queue starts, so OnSucceeded never reads
 	// it while it is being written.
 	if d.VulnScanner != nil && d.VulnInUse != nil {
-		vulnService = vulnscan.New(vulnscan.Deps{Store: vulnscan.NewStore(db), Scanner: d.VulnScanner, InUse: d.VulnInUse, Gate: queue})
+		vulnService = vulnscan.New(vulnscan.Deps{Store: vulnscan.NewStore(db), Scanner: d.VulnScanner, InUse: d.VulnInUse, Gate: queue, Reporter: alertService})
 		vulnService.RegisterRoutes(mux)
 	}
 	// The update lock is checked before any worker starts: a Panel update that
@@ -272,6 +272,7 @@ func NewHandler(ctx context.Context, d Deps) (http.Handler, func()) {
 			return updateWaitingOn(ctx, db, queue, cleaning, databaseBusy)
 		},
 		MigrationLocked: migrationLocked,
+		OnAvailable:     alertService.PanelVersion,
 	}
 	if vulnService != nil {
 		puDeps.Scans = vulnService
