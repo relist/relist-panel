@@ -226,6 +226,18 @@ _Avoid_: Membership, ACL.
 One recorded action: who, when, what, where, and whether it was done or refused. Changes, refusals, sensitive reads (secret values, Volume downloads, a Terminal session) and sign-ins are recorded; a variable's value never is. Admins read all of them, a Project's Editors that Project's.
 _Avoid_: Log entry (the Access log and container logs are other things), History (Deployment history is another thing).
 
+**Alert**:
+One problem the panel noticed and tells the Admins about. A lasting Alert (a Service down, a nearly full disk) stays open until the problem ends; a one-off Alert (a failed Deployment) is only a moment.
+_Avoid_: Incident, Event (an **Audit event** is another thing), Finding.
+
+**Notification channel**:
+A named place Alerts are sent: a Telegram chat, a Discord channel or a webhook, with the kinds of Alert it gets.
+_Avoid_: Integration, Destination (a **Backup destination** is another thing), Receiver.
+
+**Notification**:
+One Alert's opening, worsening or ending, sent to one Notification channel.
+_Avoid_: Message (one message may carry several Notifications).
+
 **Compose policy**:
 The rules a Compose's resolved config must meet to deploy without an Approval: nothing that reaches the host (binds outside its directory and the bind roots, the Docker socket, privileged, host namespaces), another Compose's volumes, networks or images, or requests for a host that is not one of its own Domains.
 _Avoid_: Security policy, Sandbox.

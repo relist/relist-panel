@@ -434,6 +434,98 @@ rollback and an update with the panel stopped: `task probe:panel-update`.
 `relist-panel --help` lists the panel's subcommands; an unknown argument prints
 the usage and exits instead of starting the server.
 
+### Notifications
+
+The panel tells you on Telegram, on Discord or through a webhook when something
+goes wrong, and again when it is over. Add a channel under **Notifications** →
+**Channels** and press **Test**. A new channel gets every alert; pick fewer under
+**What to send**. The bell in the header and the **Alerts** tab show the last 30
+days even without a channel. All of it is for Admins.
+
+One message each time:
+
+- **Deployment failed**
+- **Scheduled backup failed:** a run failed, was skipped because the Database was
+  down, or was not copied to its Backup destination.
+- **New Critical CVE:** once per scan, only CVEs not sent before.
+- **New panel version**
+
+A message when it starts and one when it is over:
+
+- **Service down:** stopped, restarting or unhealthy for 2 minutes. Stopping,
+  restarting or deploying a Compose from the panel does not count.
+- **Database down:** the same, or its container is missing.
+- **Disk almost full:** 80% used or more for 2 minutes, until it is below 75%.
+- **Certificate expiring:** an uploaded Certificate has 30 days left, then 7, then
+  none.
+
+A message never carries an error's own text, a log line or a variable's value;
+those stay in the panel. It links to the page that helps when `RELIST_DOMAIN` is
+set.
+
+A **webhook** gets a `POST` with this JSON. Any `2xx` answer counts as received;
+a network error, `429` or `5xx` is tried again 5 times over about 1 hour 45
+minutes. Redirects are not followed.
+
+```json
+{
+  "version": 1,
+  "test": false,
+  "sentAt": "2026-12-30T14:04:10Z",
+  "panelUrl": "https://panel.example.com",
+  "notifications": [
+    {
+      "alertId": 81,
+      "kind": "service_down",
+      "change": "opened",
+      "stage": "",
+      "title": "Service down: web",
+      "text": "Stopped with exit code 137 (out of memory)",
+      "where": "my-saas / production / shop",
+      "url": "https://panel.example.com/projects/1/env/2/compose/3/monitor",
+      "since": "2026-12-30T14:02:00Z",
+      "endedAt": null
+    }
+  ]
+}
+```
+
+- `kind` is `deployment_failed`, `backup_failed`, `critical_vulnerability`,
+  `panel_update`, `service_down`, `database_down`, `disk_high` or
+  `certificate_expiring`.
+- `change` is `opened`, `ended`, or `stage` when a Certificate gets closer to its
+  end (`stage` is then `30d`, `7d` or `expired`).
+- One request carries up to 100 notifications. A test has `"test": true` and an
+  empty list.
+
+With **Sign requests** on, a request has two more headers: `X-Relist-Timestamp`
+(unix seconds) and `X-Relist-Signature`, which is `sha256=` and the HMAC-SHA256,
+in hex, of the timestamp, a dot and the raw body. To check one:
+
+```python
+import hashlib, hmac, time
+
+def from_my_panel(secret: str, headers, body: bytes) -> bool:
+    stamp = headers["X-Relist-Timestamp"]
+    want = hmac.new(secret.encode(), stamp.encode() + b"." + body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest("sha256=" + want, headers["X-Relist-Signature"]) and abs(time.time() - int(stamp)) < 300
+```
+
+What notifications do not promise:
+
+- **The panel is the sender.** When the host, Docker or the panel is down, nothing
+  is sent. For that, watch the host from outside, for example with an uptime
+  check on `https://<RELIST_DOMAIN>/healthz`.
+- **A container removed outside the panel** (`docker rm`) looks the same as one
+  stopped from the panel, so it is not reported.
+- **A Service with no `restart:` policy that exits with code 0** looks like a
+  finished one-shot, so it is not reported even when it was meant to keep running.
+  That includes one that shut down cleanly with the host and was not started again.
+- **A full disk is sent once,** when it passes 80%. Nothing more is sent if it goes
+  on to fill up.
+- **The same message can arrive twice,** when the panel dies between sending it and
+  recording that.
+
 ### Upgrading an existing install
 
 An Install from before the install script is moved by hand, once:
