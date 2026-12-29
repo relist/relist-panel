@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"relist-panel/internal/alerts"
 	"relist-panel/internal/deployments"
 	"relist-panel/internal/sources"
 )
@@ -138,14 +139,17 @@ func PrepareFinalize(dataDir string) (pending bool, err error) {
 }
 
 // ClearCopiedState removes the old host's Migration rows from the copied
-// database and cancels its unfinished Deployments, before the deployment
-// worker and the lock middleware see them.
+// database, cancels its unfinished Deployments and closes its open Alerts,
+// before the deployment worker, the lock middleware and the alert sender see
+// them.
 func ClearCopiedState(ctx context.Context, db *sql.DB, now time.Time) error {
 	if err := ClearTables(ctx, db); err != nil {
 		return err
 	}
-	_, err := deployments.NewStore(db).CancelUnfinished(ctx, reasonMigration, now)
-	return err
+	if _, err := deployments.NewStore(db).CancelUnfinished(ctx, reasonMigration, now); err != nil {
+		return err
+	}
+	return alerts.NewStore(db).ClearCopied(ctx, now)
 }
 
 // Complete starts Traefik again and queues a Deployment for each Compose that
