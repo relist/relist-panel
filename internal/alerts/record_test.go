@@ -124,11 +124,11 @@ func TestDropAndCorrectSendNothing(t *testing.T) {
 	ctx, db := context.Background(), openDB(t)
 	s := NewStore(db)
 	addChannel(t, s, "a")
-	id := raise(t, s, ServiceDown(shop, "web", "Stopped", t0))
-	must(t, s.Correct(ctx, id, "", "Its health check is failing"))
+	id := raise(t, s, CertificateExpiring(1, "x", StageExpired, t0, t0))
+	want := Alert{ID: id, Event: CertificateExpiring(1, "x", Stage30Days, t0.AddDate(0, 0, 20), t0), Lasting: true, OpenedAt: t0}
+	must(t, s.Correct(ctx, id, want.Event))
 	open, err := s.OpenAlerts(ctx)
 	must(t, err)
-	want := Alert{ID: id, Event: ServiceDown(shop, "web", "Its health check is failing", t0), Lasting: true, OpenedAt: t0}
 	if len(open) != 1 || open[0] != want {
 		t.Fatalf("open = %+v\nwant %+v", open, want)
 	}

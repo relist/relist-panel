@@ -122,6 +122,8 @@ type Service struct {
 	healthPoll, healthTimeout time.Duration
 	// holding refuses new jobs until the start-up recovery has run.
 	holding atomic.Bool
+	// startingWanted counts the StartWanted calls that have not returned.
+	startingWanted atomic.Int32
 }
 
 func New(d Deps) *Service {
@@ -927,6 +929,8 @@ func (s *Service) StopAll(ctx context.Context) error {
 // StartWanted reconciles each Database whose Desired is running. The Migration
 // calls it while it holds the lock, so it ignores the lock.
 func (s *Service) StartWanted(ctx context.Context) error {
+	s.startingWanted.Add(1)
+	defer s.startingWanted.Add(-1)
 	all, err := s.d.Store.List(ctx)
 	if err != nil {
 		return err

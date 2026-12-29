@@ -92,8 +92,8 @@ func (s *Store) Worsen(ctx context.Context, id int64, e Event, now time.Time) er
 }
 
 // Correct changes what an open Alert says and tells nobody.
-func (s *Store) Correct(ctx context.Context, id int64, stage, text string) error {
-	return changedOne(s.db.ExecContext(ctx, `UPDATE alerts SET stage = ?, text = ? WHERE id = ? AND closed_at IS NULL`, stage, text, id))
+func (s *Store) Correct(ctx context.Context, id int64, e Event) error {
+	return changedOne(s.db.ExecContext(ctx, `UPDATE alerts SET stage = ?, title = ?, text = ? WHERE id = ? AND closed_at IS NULL`, e.Stage, e.Title, e.Text, id))
 }
 
 // End closes an Alert whose problem is over. It tells the channels that were

@@ -128,8 +128,8 @@ func (s *Service) Worsen(ctx context.Context, id int64, e Event) error {
 	return s.waking(s.d.Store.Worsen(ctx, id, e, s.d.Now()))
 }
 
-func (s *Service) Correct(ctx context.Context, id int64, stage, text string) error {
-	return s.d.Store.Correct(ctx, id, stage, text)
+func (s *Service) Correct(ctx context.Context, id int64, e Event) error {
+	return s.d.Store.Correct(ctx, id, e)
 }
 
 func (s *Service) End(ctx context.Context, id int64, title, text string) error {
