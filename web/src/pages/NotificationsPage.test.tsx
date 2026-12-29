@@ -88,6 +88,8 @@ describe('NotificationsPage', () => {
   it('opens the tab named in ?tab= and defaults to Alerts', async () => {
     const page = show('/notifications');
     expect(screen.getByRole('tab', { name: 'Alerts' }).getAttribute('aria-selected')).toBe('true');
+    expect(await screen.findByText('Nothing has gone wrong in the last 30 days')).toBeTruthy();
+    expect(api.listAlerts).toHaveBeenCalled();
     page.unmount();
     show('/notifications?tab=channels');
     expect(screen.getByRole('tab', { name: 'Channels' }).getAttribute('aria-selected')).toBe('true');

@@ -1,4 +1,4 @@
-import type { AlertKind, NotificationChannel } from '../data/types';
+import type { AlertKind, NotificationChannel, PanelAlert } from '../data/types';
 
 interface KindRow {
   hint: string;
@@ -68,4 +68,37 @@ export function channelTestState(channel: NotificationChannel): ChannelTestState
 /** A URL the panel would send to in the clear. */
 export function isInsecureUrl(url: string | undefined): boolean {
   return (url ?? '').trim().toLowerCase().startsWith('http://');
+}
+
+/** It is wrong now. An Alert that only happened is never open. */
+export function isOpen(alert: PanelAlert): boolean {
+  return alert.lasting && alert.closedAt === null;
+}
+
+/** "Open", how long it lasted in the words of the "over" message, or nothing for one that only happened. */
+export function endedLabel(alert: PanelAlert): string {
+  if (!alert.lasting) return '';
+  if (alert.closedAt === null) return 'Open';
+  const minutes = Math.max(Math.floor((Date.parse(alert.closedAt) - Date.parse(alert.since)) / 60_000), 1);
+  const [count, unit] =
+    minutes >= 48 * 60 ? [Math.floor(minutes / (24 * 60)), 'day'] : minutes >= 2 * 60 ? [Math.floor(minutes / 60), 'hour'] : [minutes, 'minute'];
+  return `${count} ${unit}${count === 1 ? '' : 's'}`;
+}
+
+export type SentState = 'failed' | 'sent' | 'waiting';
+
+const SENT_STATE = { failed: 'failed', pending: 'waiting', sent: 'sent' } as const;
+const WORST_FIRST: SentState[] = ['failed', 'waiting', 'sent'];
+
+/** Who was told of an Alert: one entry per channel, the worst of its messages. */
+export function sentTo(alert: PanelAlert): { error: string; name: string; state: SentState }[] {
+  const channels = new Map<number, { error: string; name: string; state: SentState }>();
+  for (const message of alert.notifications) {
+    const state = SENT_STATE[message.status];
+    const known = channels.get(message.channelId);
+    if (!known || WORST_FIRST.indexOf(state) < WORST_FIRST.indexOf(known.state)) {
+      channels.set(message.channelId, { error: message.error, name: message.channelName, state });
+    }
+  }
+  return [...channels.values()];
 }

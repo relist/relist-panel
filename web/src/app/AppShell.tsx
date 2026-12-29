@@ -22,6 +22,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router';
 
+import { AlertsBell } from '../components/AlertsBell';
 import { DiskPressureFooter } from '../components/DiskPressureFooter';
 import { PanelVersionFooter } from '../components/PanelVersionFooter';
 import { PasswordFromEnvBanner } from '../components/PasswordFromEnvBanner';
@@ -463,6 +464,7 @@ export function AppShell() {
                   )}
                 </Flex>
               )}
+              {adminView && <AlertsBell />}
               <Tooltip title="Re-read container status from the host">
                 <Badge count={attention} offset={[-4, 4]} size="small">
                   <Button
