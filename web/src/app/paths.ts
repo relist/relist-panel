@@ -31,6 +31,7 @@ export const paths = {
   docker: '/docker',
   panelUpdate: '/panel-update',
   panelSettings: '/panel-settings',
+  notifications: '/notifications',
   environment: (projectId: number | string, environmentId: number | string, tab = 'composes') =>
     `/projects/${projectId}/env/${environmentId}/${tab}`,
   monitoring: '/monitoring',
@@ -98,6 +99,7 @@ export const routePaths = [
   { path: 'docker' },
   { path: 'panel-update' },
   { path: 'panel-settings' },
+  { path: 'notifications' },
   { path: 'deployments' },
   { path: 'account' },
   { path: 'projects' },

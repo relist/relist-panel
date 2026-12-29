@@ -206,7 +206,7 @@ describe('Users and non-admins', () => {
       { title: 'Data', items: ['Databases', 'Backup destinations'] },
       { title: 'Routing', items: ['Traefik', 'Certificates', 'Basic auth'] },
       { title: 'Security', items: ['Vulnerabilities', 'Audit log'] },
-      { title: 'Panel', items: ['Users', 'Panel update', 'Panel settings'] },
+      { title: 'Panel', items: ['Users', 'Panel update', 'Panel settings', 'Notifications'] },
       { title: 'Recent Projects', items: [] },
     ]);
   });

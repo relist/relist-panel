@@ -1,4 +1,4 @@
-import { AppstoreOutlined, AuditOutlined, BuildOutlined, CloudDownloadOutlined, CloudUploadOutlined, CloudServerOutlined, ConsoleSqlOutlined, ContainerOutlined, DashboardOutlined, DatabaseOutlined, FolderOutlined, GlobalOutlined, KeyOutlined, LockOutlined, MenuOutlined, RocketOutlined, SafetyCertificateOutlined, SafetyOutlined, SettingOutlined, SyncOutlined, TeamOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, AuditOutlined, BellOutlined, BuildOutlined, CloudDownloadOutlined, CloudUploadOutlined, CloudServerOutlined, ConsoleSqlOutlined, ContainerOutlined, DashboardOutlined, DatabaseOutlined, FolderOutlined, GlobalOutlined, KeyOutlined, LockOutlined, MenuOutlined, RocketOutlined, SafetyCertificateOutlined, SafetyOutlined, SettingOutlined, SyncOutlined, TeamOutlined } from '@ant-design/icons';
 import {
   Alert,
   App,
@@ -127,6 +127,8 @@ export function AppShell() {
             ? 'panel-update'
           : resolved.pattern === 'panel-settings'
             ? 'panel-settings'
+          : resolved.pattern === 'notifications'
+            ? 'notifications'
           : resolved.pattern === 'images'
             ? 'images'
           : resolved.pattern === 'builders'
@@ -247,6 +249,7 @@ export function AppShell() {
         { key: 'users', icon: <TeamOutlined />, label: 'Users' },
         { key: 'panel-update', icon: <CloudDownloadOutlined />, label: 'Panel update' },
         { key: 'panel-settings', icon: <SettingOutlined />, label: 'Panel settings' },
+        { key: 'notifications', icon: <BellOutlined />, label: 'Notifications' },
       ],
     },
     recentProjects,
@@ -261,6 +264,7 @@ export function AppShell() {
     if (key === 'docker') return navigate(paths.docker);
     if (key === 'panel-update') return navigate(paths.panelUpdate);
     if (key === 'panel-settings') return navigate(paths.panelSettings);
+    if (key === 'notifications') return navigate(paths.notifications);
     if (key === 'images') return navigate(paths.images);
     if (key === 'builders') return navigate(paths.builders);
     if (key === 'registry') return navigate(paths.registry);
@@ -294,6 +298,8 @@ export function AppShell() {
         trail.push({ title: <Link to={paths.overview}>Overview</Link> }, { title: 'Panel update' });
       } else if (resolved?.pattern === 'panel-settings') {
         trail.push({ title: <Link to={paths.overview}>Overview</Link> }, { title: 'Panel settings' });
+      } else if (resolved?.pattern === 'notifications') {
+        trail.push({ title: <Link to={paths.overview}>Overview</Link> }, { title: 'Notifications' });
       } else if (resolved?.pattern === 'images') {
         trail.push({ title: <Link to={paths.overview}>Overview</Link> }, { title: 'Images' });
       } else if (resolved?.pattern === 'builders') {

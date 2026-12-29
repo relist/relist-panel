@@ -107,6 +107,13 @@ describe('global Deployments path', () => {
   });
 });
 
+describe('Notifications path', () => {
+  it('resolves the page the bell and the sider open', () => {
+    expect(paths.notifications).toBe('/notifications');
+    expect(resolvePath(paths.notifications)).toEqual({ params: {}, pattern: 'notifications' });
+  });
+});
+
 describe('invite links', () => {
   it('builds the users and invite paths', () => {
     expect(paths.users).toBe('/users');
