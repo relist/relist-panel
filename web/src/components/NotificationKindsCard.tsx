@@ -1,4 +1,4 @@
-import { Alert, Card, Checkbox, Flex, Grid, Table, Typography } from 'antd';
+import { Alert, Card, Checkbox, ConfigProvider, Flex, Grid, Table, Typography, theme } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { useRef, useState } from 'react';
 
@@ -23,6 +23,7 @@ const ROWS: Row[] = KIND_GROUPS.flatMap((group): Row[] => [
 export function NotificationKindsCard() {
   const { data, mutate } = useNotificationChannels();
   const screens = Grid.useBreakpoint();
+  const { token } = theme.useToken();
   // What a box shows while its tick is being saved.
   const [saving, setSaving] = useState<ReadonlyMap<string, boolean>>(new Map());
   const running = useRef(0);
@@ -59,7 +60,7 @@ export function NotificationKindsCard() {
       key: 'kind',
       render: (_, row) => (
         // On a phone the fixed column must leave room for a channel beside it.
-        <div style={{ whiteSpace: 'normal', width: screens.md ? 360 : 140 }}>
+        <div style={{ whiteSpace: 'normal', width: screens.md ? 320 : 140 }}>
           {row.kind ? (
             <Flex gap={2} vertical>
               <Text>{row.label}</Text>
@@ -105,8 +106,14 @@ export function NotificationKindsCard() {
     })),
   ];
 
+  // The panel's table fills are translucent, and the channels scroll under the
+  // fixed column: the same fill, on the card's own colour.
+  const solid = `linear-gradient(${token.colorFillQuaternary}, ${token.colorFillQuaternary}), ${token.colorBgContainer}`;
+
   return (
     <Card
+      // Keeps the fixed column's z-index inside the card, below the page header.
+      style={{ isolation: 'isolate' }}
       title={
         <Flex gap={2} style={{ paddingBlock: 12, whiteSpace: 'normal' }} vertical>
           What to send
@@ -126,7 +133,9 @@ export function NotificationKindsCard() {
           type="error"
         />
       )}
-      <Table<Row> columns={columns} dataSource={ROWS} pagination={false} rowKey="key" scroll={{ x: 'max-content' }} />
+      <ConfigProvider theme={{ components: { Table: { headerBg: solid, rowHoverBg: solid } } }}>
+        <Table<Row> columns={columns} dataSource={ROWS} pagination={false} rowKey="key" scroll={{ x: 'max-content' }} />
+      </ConfigProvider>
     </Card>
   );
 }

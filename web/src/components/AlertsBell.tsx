@@ -6,6 +6,7 @@ import { Link } from 'react-router';
 import useSWR from 'swr';
 
 import { paths } from '../app/paths';
+import { LAYOUT } from '../app/theme';
 import { api } from '../data/api';
 import type { AlertsSummary, PanelAlert } from '../data/types';
 import { useAlertsSummary } from '../data/useAlertsSummary';
@@ -108,7 +109,10 @@ export function AlertsBell() {
       destroyOnHidden
       onOpenChange={setOpen}
       open={open}
-      placement="bottomRight"
+      // The placement that moves sideways to stay on the screen, up to its edge;
+      // the padding keeps the box itself on the page gutter.
+      placement="bottom"
+      styles={{ root: { paddingInline: LAYOUT.gutter } }}
       trigger="click"
     >
       <Badge count={count} offset={[-6, 6]} size="small" title={null}>

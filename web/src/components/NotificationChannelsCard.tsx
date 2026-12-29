@@ -23,7 +23,7 @@ function Outcome({ at, error, state }: { at: string | null; error: string; state
   const { color, label } = STATE_TAG[state];
   const tag = <Tag color={color}>{label}</Tag>;
   return (
-    <Flex align="center" gap={6}>
+    <Flex align="center" gap={6} style={{ whiteSpace: 'nowrap' }}>
       {error ? <Tooltip title={error}>{tag}</Tooltip> : tag}
       {at && (
         <Text type="secondary">
@@ -77,9 +77,20 @@ export function NotificationChannelsCard() {
   };
 
   const columns: TableColumnsType<NotificationChannel> = [
-    { dataIndex: 'name', key: 'name', render: (name: string) => <Text strong>{name}</Text>, title: 'Name' },
+    {
+      dataIndex: 'name',
+      key: 'name',
+      minWidth: 120,
+      render: (name: string) => (
+        <Text strong style={{ overflowWrap: 'anywhere' }}>
+          {name}
+        </Text>
+      ),
+      title: 'Name',
+    },
     {
       key: 'type',
+      minWidth: 160,
       render: (_, channel) => (
         <Flex gap={2} vertical>
           <Text>{CHANNEL_TYPE_LABEL[channel.type]}</Text>
@@ -88,7 +99,7 @@ export function NotificationChannelsCard() {
       ),
       title: 'Type',
     },
-    { key: 'kinds', render: (_, channel) => kindsLabel(channel), title: 'Alerts' },
+    { key: 'kinds', minWidth: 80, render: (_, channel) => kindsLabel(channel), title: 'Alerts' },
     {
       key: 'test',
       render: (_, channel) => <Outcome at={channel.lastTestAt} error={channel.lastTestError} state={channelTestState(channel)} />,
@@ -163,7 +174,7 @@ export function NotificationChannelsCard() {
           }}
           pagination={false}
           rowKey="id"
-          scroll={{ x: 'max-content' }}
+          scroll={{ x: 900 }}
         />
       </Card>
       <NotificationChannelModal

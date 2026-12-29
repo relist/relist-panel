@@ -27,21 +27,31 @@ const CLOSE_REASON: Record<PanelAlert['closeReason'], string> = {
   stopped: 'Stopped from the panel',
 };
 
+const NOWRAP = { style: { whiteSpace: 'nowrap' } } as const;
+
 const COLUMNS: TableColumnsType<PanelAlert> = [
   {
     key: 'alert',
+    minWidth: 240,
     render: (_, alert) => (
-      <Flex gap={2} style={{ maxWidth: 420, whiteSpace: 'normal' }} vertical>
+      <Flex gap={2} style={{ overflowWrap: 'anywhere' }} vertical>
         <Link to={alert.path}>{alert.title}</Link>
         {alert.text && <Text type="secondary">{alert.text}</Text>}
       </Flex>
     ),
     title: 'Alert',
   },
-  { dataIndex: 'place', key: 'place', title: 'Where' },
-  { key: 'started', render: (_, alert) => <RelativeTime value={alert.since} />, title: 'Started' },
+  {
+    dataIndex: 'place',
+    key: 'place',
+    minWidth: 140,
+    render: (place: string) => <span style={{ overflowWrap: 'anywhere' }}>{place}</span>,
+    title: 'Where',
+  },
+  { key: 'started', onCell: () => NOWRAP, render: (_, alert) => <RelativeTime value={alert.since} />, title: 'Started' },
   {
     key: 'ended',
+    onCell: () => NOWRAP,
     render: (_, alert) => {
       if (isOpen(alert)) return <Tag color="error">{endedLabel(alert)}</Tag>;
       if (!alert.closedAt) return null;
@@ -55,11 +65,12 @@ const COLUMNS: TableColumnsType<PanelAlert> = [
   },
   {
     key: 'sent',
+    minWidth: 180,
     render: (_, alert) => {
       const channels = sentTo(alert);
       if (channels.length === 0) return <Text type="secondary">No channel</Text>;
       return (
-        <Flex gap={4} style={{ maxWidth: 320 }} wrap>
+        <Flex gap={4} wrap>
           {channels.map(({ error, name, state }) => (
             <Tooltip key={name} title={error}>
               <Tag color={SENT_TAG[state].color}>
@@ -137,7 +148,7 @@ export function AlertsTable() {
           }}
           pagination={false}
           rowKey="id"
-          scroll={{ x: 'max-content' }}
+          scroll={{ x: 860 }}
         />
         {more && (
           <Flex justify="center" style={{ marginTop: 16 }}>

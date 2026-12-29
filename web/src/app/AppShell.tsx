@@ -453,7 +453,7 @@ export function AppShell() {
                 child of `space-between` sits at the start — the prototype parked
                 the cluster on the left of the Overview header that way. The
                 cluster's right edge lands on the 24px gutter on every route. */}
-            <Flex align="center" gap={8} style={{ marginInlineStart: 'auto' }}>
+            <Flex align="center" flex="none" gap={8} style={{ marginInlineStart: 'auto' }}>
               {updateStatus && (
                 <Flex align="center" gap={8}>
                   <Text type="secondary">{updateStatus.version}</Text>
