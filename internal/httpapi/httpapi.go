@@ -114,6 +114,9 @@ type Deps struct {
 	// host, or Traefik could route the panel's own traffic to an app. Empty
 	// means unknown and refuses nothing.
 	PanelDomain string
+	// HTTPSPort is the install's TRAEFIK_HTTPS_PORT, for links in
+	// Notifications. Empty means 443.
+	HTTPSPort string
 	// PolicyApprover and PolicyRoots are the Compose policy's settings
 	// (ADR-0032); the zero values are every admin and no roots.
 	PolicyApprover policy.Approver
@@ -203,6 +206,18 @@ func NewHandler(ctx context.Context, d Deps) (http.Handler, func()) {
 	// never collected.
 	mounts, _ := runner.(deployments.MountLister)
 	var vulnService *vulnscan.Service
+	migrationLocked := func(ctx context.Context) (bool, error) {
+		if migrationOptions == nil {
+			return false, nil
+		}
+		step, _, err := migration.NewStore(db, nil).Lock(ctx)
+		return step != migration.StepNone, err
+	}
+	var panelUpdates *panelupdate.Service
+	alertService := newAlertService(d, migrationLocked, func() bool {
+		return panelUpdates.Locked() // set below, before the sender starts
+	})
+	alertService.RegisterRoutes(mux)
 	queue := deployments.NewQueue(deployments.Deps{
 		Maintenance: hostGuard,
 		Store:       deploymentStore,
@@ -255,13 +270,7 @@ func NewHandler(ctx context.Context, d Deps) (http.Handler, func()) {
 			}
 			return updateWaitingOn(ctx, db, queue, cleaning, databaseBusy)
 		},
-		MigrationLocked: func(ctx context.Context) (bool, error) {
-			if migrationOptions == nil {
-				return false, nil
-			}
-			step, _, err := migration.NewStore(db, nil).Lock(ctx)
-			return step != migration.StepNone, err
-		},
+		MigrationLocked: migrationLocked,
 	}
 	if vulnService != nil {
 		puDeps.Scans = vulnService
@@ -269,7 +278,6 @@ func NewHandler(ctx context.Context, d Deps) (http.Handler, func()) {
 	// The Traefik apply and the Panel update hold each other off: the
 	// update's quiesce waits for an apply, and an apply is refused while the
 	// update or the Migration lock is on.
-	var panelUpdates *panelupdate.Service
 	var traefikApply *traefikconfig.Runner
 	if d.TraefikApply != nil {
 		traefikApply = &traefikconfig.Runner{
@@ -278,7 +286,7 @@ func NewHandler(ctx context.Context, d Deps) (http.Handler, func()) {
 				if panelUpdates.Locked() {
 					return fmt.Errorf("%w: a Panel update is running", traefikconfig.ErrLocked)
 				}
-				if locked, err := puDeps.MigrationLocked(ctx); err != nil {
+				if locked, err := migrationLocked(ctx); err != nil {
 					return err
 				} else if locked {
 					return fmt.Errorf("%w: a server Migration holds the lock", traefikconfig.ErrLocked)
@@ -298,7 +306,7 @@ func NewHandler(ctx context.Context, d Deps) (http.Handler, func()) {
 				if panelUpdates.Locked() {
 					return true
 				}
-				locked, err := puDeps.MigrationLocked(ctx)
+				locked, err := migrationLocked(ctx)
 				return locked || err != nil
 			}},
 			InUse: inUseRefs(deployed, running),
@@ -311,12 +319,12 @@ func NewHandler(ctx context.Context, d Deps) (http.Handler, func()) {
 		// A Database is its first target, and the Database service needs the
 		// Direct access service to close accesses on delete: the target is
 		// looked up late.
-		directAccessService = newDirectAccessService(db, d, puDeps.MigrationLocked, func() directaccess.Targets {
+		directAccessService = newDirectAccessService(db, d, migrationLocked, func() directaccess.Targets {
 			return databaseService.DirectTarget()
 		})
 		directAccessCloser = directAccessService
 	}
-	databaseService = newDatabaseService(db, d, dataDir, puDeps.MigrationLocked, func() bool {
+	databaseService = newDatabaseService(db, d, dataDir, migrationLocked, func() bool {
 		return panelUpdates != nil && panelUpdates.Locked() // assigned just below
 	}, backupDestinations, directAccessCloser)
 	if databaseService != nil {
@@ -331,6 +339,11 @@ func NewHandler(ctx context.Context, d Deps) (http.Handler, func()) {
 	go func() {
 		defer worker.Done()
 		queue.Run(ctx)
+	}()
+	worker.Add(1)
+	go func() {
+		defer worker.Done()
+		alertService.Run(ctx)
 	}()
 	if vulnService != nil {
 		worker.Add(2)

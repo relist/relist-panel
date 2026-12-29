@@ -227,6 +227,7 @@ func main() {
 		PanelRunner:    dockerexec.NewPanelUpdateRunner(),
 		PanelUpdater:   panelDocker,
 		PanelDomain:    cfg.Install.Domain,
+		HTTPSPort:      cfg.Install.HTTPSPort,
 		PolicyApprover: cfg.Policy.Approver,
 		PolicyRoots:    cfg.Policy.Roots,
 		Traefik:        traefikDocker,
