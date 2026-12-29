@@ -15,7 +15,7 @@ import (
 // Docker host for them. locked is the Migration lock; a lock it cannot read
 // counts as held, as the Registry's gate does. updateLocked is the Panel
 // update lock, read when a Backup or restore starts.
-func newDatabaseService(db *sql.DB, d Deps, dataDir string, locked func(ctx context.Context) (bool, error), updateLocked func() bool, destinations backupdest.Opener, direct databases.DirectAccessCloser) *databases.Service {
+func newDatabaseService(db *sql.DB, d Deps, dataDir string, locked func(ctx context.Context) (bool, error), updateLocked func() bool, destinations backupdest.Opener, direct databases.DirectAccessCloser, scheduleFailed func(context.Context, databases.ScheduleFailure)) *databases.Service {
 	if d.DatabaseHost == nil {
 		return nil
 	}
@@ -30,6 +30,7 @@ func newDatabaseService(db *sql.DB, d Deps, dataDir string, locked func(ctx cont
 			l, err := locked(ctx)
 			return l || err != nil
 		},
+		OnScheduleFailed: scheduleFailed,
 	})
 }
 

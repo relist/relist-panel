@@ -296,21 +296,8 @@ func (s *Store) ListRestores(ctx context.Context, databaseID int64) ([]Restore, 
 // returns the Backups it failed. The panel calls it at start: nothing that was
 // running survives a restart.
 func (s *Store) FailRunning(ctx context.Context, msg string) ([]Backup, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+backupColumns+` FROM database_backups WHERE status = ?`, JobRunning)
+	out, err := s.backupsWhere(ctx, `status = ?`, JobRunning)
 	if err != nil {
-		return nil, err
-	}
-	var out []Backup
-	for rows.Next() {
-		b, err := scanBackup(rows)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
-		out = append(out, b)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	now := s.now().UnixMilli()
@@ -458,8 +445,33 @@ func (s *Store) FailRunningOf(ctx context.Context, id int64, msg string) error {
 	return err
 }
 
-// FailRunningUploads marks every running upload failed with msg.
-func (s *Store) FailRunningUploads(ctx context.Context, msg string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE database_backup_uploads SET status = 'failed', error = ? WHERE status = 'running'`, msg)
-	return err
+// FailRunningUploads marks every running upload failed with msg, and returns
+// the Backups they were copying.
+func (s *Store) FailRunningUploads(ctx context.Context, msg string) ([]Backup, error) {
+	copying, err := s.backupsWhere(ctx, `id IN (SELECT backup_id FROM database_backup_uploads WHERE status = 'running')`)
+	if err != nil {
+		return nil, err
+	}
+	_, err = s.db.ExecContext(ctx, `UPDATE database_backup_uploads SET status = 'failed', error = ? WHERE status = 'running'`, msg)
+	if err != nil {
+		return nil, err
+	}
+	return copying, nil
+}
+
+func (s *Store) backupsWhere(ctx context.Context, where string, args ...any) ([]Backup, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+backupColumns+` FROM database_backups WHERE `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Backup
+	for rows.Next() {
+		b, err := scanBackup(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
 }

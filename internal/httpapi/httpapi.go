@@ -238,6 +238,7 @@ func NewHandler(ctx context.Context, d Deps) (http.Handler, func()) {
 				}
 			}
 		},
+		OnFailed: reportDeployment(d, alertService),
 	})
 	composesService.SetDeploymentCanceler(queue)
 	deployments.NewAPI(queue, composesService).WithApprover(composesService.IsApprover).RegisterRoutes(mux)
@@ -326,7 +327,7 @@ func NewHandler(ctx context.Context, d Deps) (http.Handler, func()) {
 	}
 	databaseService = newDatabaseService(db, d, dataDir, migrationLocked, func() bool {
 		return panelUpdates != nil && panelUpdates.Locked() // assigned just below
-	}, backupDestinations, directAccessCloser)
+	}, backupDestinations, directAccessCloser, reportSchedule(alertService))
 	if databaseService != nil {
 		puDeps.DatabaseJobs = databaseService
 		backupDestinations.WithFileRemover(databaseService.RemoveFiles)

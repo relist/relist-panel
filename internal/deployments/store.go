@@ -2,10 +2,12 @@
 package deployments
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 )
@@ -264,16 +266,26 @@ UPDATE deployments SET status = ?, failed_step = ?, reason = ?, warnings = ?, fi
 	return err
 }
 
-// FailRunning marks every running Deployment failed, for a panel restart.
-func (s *Store) FailRunning(ctx context.Context, reason string, now time.Time) (int, error) {
-	res, err := s.db.ExecContext(ctx, `
+// FailRunning marks every running Deployment failed, for a panel restart, and
+// returns them, oldest first.
+func (s *Store) FailRunning(ctx context.Context, reason string, now time.Time) ([]Deployment, error) {
+	rows, err := s.db.QueryContext(ctx, `
 UPDATE deployments SET status = 'failed', failed_step = step, reason = ?, finished_at = ?
-WHERE status = 'running'`, reason, now.Unix())
+WHERE status = 'running' RETURNING `+columns, reason, now.Unix())
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	n, err := res.RowsAffected()
-	return int(n), err
+	defer rows.Close()
+	var out []Deployment
+	for rows.Next() {
+		d, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	slices.SortFunc(out, func(a, b Deployment) int { return cmp.Compare(a.ID, b.ID) })
+	return out, rows.Err()
 }
 
 // CancelUnfinished cancels every queued and running Deployment with reason.

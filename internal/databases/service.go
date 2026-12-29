@@ -67,6 +67,9 @@ type Deps struct {
 	// Admin runs the Databases and Users tabs' statements and the superuser
 	// reset as the superuser (nil = the real drivers).
 	Admin Admin
+	// OnScheduleFailed, if set, is called once for each scheduled Backup run
+	// that failed, after its result is recorded.
+	OnScheduleFailed func(ctx context.Context, f ScheduleFailure)
 }
 
 type CreateInput struct {

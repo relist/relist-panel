@@ -143,10 +143,13 @@ func (s *Service) dbDir(id int64) string {
 // their half-written files. It finishes an in-place version change cut off
 // after its switch and fails every other. Call it before ReconcileAll.
 func (s *Service) Startup(ctx context.Context) error {
-	if _, err := s.d.Store.FailRunning(ctx, interrupted); err != nil {
+	cut, err := s.d.Store.FailRunning(ctx, interrupted)
+	if err != nil {
 		return err
 	}
-	if err := s.d.Store.FailRunningUploads(ctx, interrupted); err != nil {
+	copies, err := s.d.Store.FailRunningUploads(ctx, interrupted)
+	s.reportInterrupted(ctx, append(cut, copies...))
+	if err != nil {
 		return err
 	}
 	// An in-place change past its switch is finished; any other still

@@ -82,6 +82,10 @@ type Deps struct {
 	// OnSucceeded, if set, is called in its own goroutine once a Deployment
 	// is recorded as succeeded, outside the Project gate.
 	OnSucceeded func(composeID int64)
+	// OnFailed, if set, is called once for each Deployment that failed, after
+	// it is recorded as such. The queue waits for it: a goroutine would be
+	// lost when the panel stops.
+	OnFailed func(ctx context.Context, d Deployment)
 }
 
 type Request struct {
@@ -246,8 +250,12 @@ func logf(format string, args ...any) { log.Printf("deployments: "+format, args.
 // ctx is done. It returns after a Deploy step in progress finishes.
 func (q *Queue) Run(ctx context.Context) {
 	bg := context.WithoutCancel(ctx)
-	if _, err := q.d.Store.FailRunning(bg, reasonRestarted, q.d.Now()); err != nil {
+	interrupted, err := q.d.Store.FailRunning(bg, reasonRestarted, q.d.Now())
+	if err != nil {
 		logf("fail running deployments: %v", err)
+	}
+	for _, d := range interrupted {
+		q.reportFailed(bg, d)
 	}
 	// Collected in the background: a hung daemon must not hold up the first
 	// Deployment. Each collection takes the Project gate and volumes hold, so it
@@ -678,7 +686,27 @@ func (q *Queue) settleUnstarted(ctx context.Context, d Deployment, o outcome) er
 		}
 		return err
 	}
-	return finishWithRetry(ctx, q.d.Store, d.ID, o, q.d.Now())
+	if err := finishWithRetry(ctx, q.d.Store, d.ID, o, q.d.Now()); err != nil {
+		return err
+	}
+	q.settledAs(bg, d, o)
+	return nil
+}
+
+// settledAs reports a Deployment that o settled as failed.
+func (q *Queue) settledAs(ctx context.Context, d Deployment, o outcome) {
+	if o.status != StatusFailed {
+		return
+	}
+	now := q.d.Now()
+	d.Status, d.FailedStep, d.Reason, d.Warnings, d.FinishedAt = o.status, o.failedStep, o.reason, o.warnings, &now
+	q.reportFailed(ctx, d)
+}
+
+func (q *Queue) reportFailed(ctx context.Context, d Deployment) {
+	if q.d.OnFailed != nil {
+		safely.Do("report a failed deployment", func() { q.d.OnFailed(ctx, d) })
+	}
 }
 
 func firstLine(s string) string {
@@ -768,6 +796,7 @@ func (j *job) execute() error {
 	if o.status == StatusSucceeded && q.d.OnSucceeded != nil {
 		go q.d.OnSucceeded(j.d.ComposeID)
 	}
+	q.settledAs(j.bg, j.d, o)
 	removed, err := q.d.Store.Prune(j.bg, j.d.ComposeID, q.d.Keep)
 	if err != nil {
 		logf("prune compose %d: %v", j.d.ComposeID, err)

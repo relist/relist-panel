@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"relist-panel/internal/alerts"
+	"relist-panel/internal/databases"
 	"relist-panel/internal/httpapi"
 )
 
@@ -130,5 +132,72 @@ func TestQueuedNotificationsAreSentAtStart(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("nothing was sent")
+	}
+}
+
+// alertRow is what the panel recorded, without its times.
+type alertRow struct{ Kind, Subject, Title, Place, Text, Detail, Path string }
+
+// waitAlerts waits until the panel recorded n Alerts and answers them.
+func waitAlerts(t *testing.T, db *sql.DB, n int) []alertRow {
+	t.Helper()
+	var out []alertRow
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		rows, err := db.Query(`SELECT kind, subject, title, place, text, detail, path FROM alerts ORDER BY id`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = nil
+		for rows.Next() {
+			var a alertRow
+			if err := rows.Scan(&a.Kind, &a.Subject, &a.Title, &a.Place, &a.Text, &a.Detail, &a.Path); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, a)
+		}
+		rows.Close()
+		if len(out) >= n {
+			return out
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d Alerts, want %d: %+v", len(out), n, out)
+		}
+	}
+}
+
+func TestFailedDeploymentRaisesAnAlert(t *testing.T) {
+	server := newDeploymentsServer(t)
+	f := newDeploymentsFixture(t, server, "My SaaS", "shop", plainYAML)
+	server.runner.setUpErr(errors.New("password=hunter2 refused"))
+	f.post(t, map[string]any{"mode": "deploy"})
+	server.waitDeployment(t, f.path(), 1)
+	got := waitAlerts(t, server.db, 1)
+	want := alertRow{Kind: "deployment_failed", Subject: fmt.Sprintf("compose:%d", f.compose.ID), Title: "Deployment failed: shop #1",
+		Place: "My SaaS / production / shop", Text: "Failed at step deploy", Detail: "deploy failed: password=hunter2 refused",
+		Path: fmt.Sprintf("/projects/%d/env/%d/compose/%d/deployments", f.project.ID, f.env.ID, f.compose.ID)}
+	if len(got) != 1 || got[0] != want {
+		t.Errorf("alerts = %+v\nwant %+v", got, want)
+	}
+}
+
+func TestInterruptedScheduledBackupRaisesAnAlert(t *testing.T) {
+	server := newTestServer(t)
+	server.stopWorker()
+	if _, err := server.db.Exec(`
+INSERT INTO databases (id, name, slug, engine, version, password, created_at, updated_at) VALUES (4, 'Shop', 'shop', 'postgres', '18', 'x', 1, 1);
+INSERT INTO database_backups (database_id, trigger, scope, logical_name, status, started_at) VALUES (4, 'scheduled', 'database', 'app', 'running', 1);`); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	// The host is not reached before the report; what comes later and needs
+	// one panics, and the recovery contains it.
+	_, wait := httpapi.NewHandler(ctx, httpapi.Deps{DB: server.db, Runner: server.runner, DataDir: server.dataDir,
+		DatabaseHost: struct{ databases.Host }{}})
+	t.Cleanup(func() { cancel(); wait() })
+	got := waitAlerts(t, server.db, 1)
+	want := alertRow{Kind: "backup_failed", Subject: "database:4", Title: "Scheduled backup failed: Shop",
+		Text: "The panel stopped during the run", Path: "/databases/4?tab=backups"}
+	if len(got) != 1 || got[0] != want {
+		t.Errorf("alerts = %+v\nwant %+v", got, want)
 	}
 }
