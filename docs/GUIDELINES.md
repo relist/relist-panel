@@ -60,7 +60,7 @@ Monitoring                Overview / Monitoring                         six host
 Projects                  Overview / Projects                            cards | table
   └ my-saas               Overview / Projects / my-saas                  [environment switcher]
                                  └ Composes | Variables | Settings
-  └ landing               … / my-saas / production / web                 editor + status rail
+  └ landing               … / my-saas / production / web                 Editor sheet
 Design system             Design system / Guidelines                     this document, rendered
 
 Routes (history URLs, as shipped in `web/`):  /                                      /projects
@@ -213,12 +213,44 @@ trouble?" without ssh'ing in — and be honest about what the panel can and cann
 The core screen. Tabs in the path so each is linkable and the back button works:
 **Editor** (`…/compose/:composeId`, the default), **Variables** (`…/compose/:composeId/variables`), **Domains** (`…/compose/:composeId/domains`), **Logs** (`…/compose/:composeId/logs`), **Terminal**
 (`…/compose/:composeId/terminal`) and **Monitor** (`…/compose/:composeId/monitor`).
-An unknown segment falls back to Editor rather than a not-found page. Layout of the Editor tab:
-editor on the left, status rail on the right, both in normal document
-flow — the page scrolls as one. The editor sizes itself to its content (Monaco's content height),
-clamped between `LAYOUT.editorAutoMinHeight` (320px) and `LAYOUT.editorAutoMaxHeight` (`80vh`);
-past the cap it scrolls inside, and the mouse wheel passes through to the page at its edges. The
-rail keeps its own height beside it.
+An unknown segment falls back to Editor rather than a not-found page.
+
+**Editor tab** (`EditorSheet`): one sheet, not a stack of cards. A tinted column of 208px holds the Services
+and, under a hairline, the Source; the rest shows the selected Service. One Service is always selected, in both
+modes and for every role. An ordinary Service fits 1440×900 with no scrolling. The page scrolls as one.
+
+- **Services**: "4 Services" and an icon button that reads the status again (its tooltip says when it was last
+  read). A 36px row per Service in file order: a state dot with a text label, the name, `2 to check` (policy notes
+  plus invalid fields), and the state in words only when it is not Running (§5). A Service the host still has and
+  the file does not is listed last as `Not in the file`; one that a file under `include` may bring keeps its state
+  and gets no such claim, and neither does any Service while the file cannot be read. "Add a Service" for Admins, in
+  both modes.
+- **Source**: the repository or the upload, its last build, `New commits`, the missing-key and failed-connection
+  warnings, **Configure** and **Upload new zip**; or "No Source connected" with **Connect a repository**.
+- **Head** (48px): the Service's name, its state in words ("Running, healthy", "Stopped, exit code 1"), its published
+  ports and vulnerability badges when there are any, `Zero-downtime`; then `Simple | YAML`, **Preview**, full screen,
+  and `⋮` with **Delete Service** (Simple mode only, disabled with the reason when another Service needs this one).
+- **Strips under the head**, each only when needed and the same in both modes: "not in the file", the Compose
+  policy's notes for this Service, and a red strip with **Open logs**, filtered to it, for one in trouble. One that
+  stopped or keeps restarting shows its last log line (the logs are read once, when it is selected; until then, and when
+  they hold nothing, "importer stopped with exit code 1"). An unhealthy one shows "The health check of web is failing".
+- **Simple mode**: a row per setting (`SettingRow`): label left (160px), control right (680px at most), an optional
+  one-line note, a hairline between rows. No titles over groups and no boxes inside. The order is Runs, Who can
+  reach it, Variables, Storage, Health check, Limits, If it stops by itself, When stopping it, Only in YAML. Labels and
+  choices say what happens ("Start it again, unless I stopped it"), never the Compose key. A value the form cannot
+  hold makes its row read-only with the reason and **Edit in YAML**. Input that is not valid keeps its text, says why
+  under the field, and counts in `to check`.
+- **A row says what a deploy does**, or that it cannot tell. A Domain that is off still counts as Other Composes
+  (ADR-0052), `env_file` is named because the panel does not read those files, and a `deploy.restart_policy` leaves If
+  it stops by itself to YAML mode. A read that failed says so and offers **Try again**; it never looks like "none".
+- **YAML mode**: the same sheet with the editor in place of the rows, under a bar that names the file, with "Only an
+  admin changes this file" for everyone else. A click on a Service goes to it in the file and leaves the focus where
+  it is. The editor sizes itself to its content, clamped between `LAYOUT.editorAutoMinHeight` (320px) and
+  `LAYOUT.editorAutoMaxHeight` (`80vh`); past the cap it scrolls inside, and the mouse wheel passes through to the
+  page at its edges. People who are not Admins always see this mode, read-only.
+- **Small screens**: below 992px the Services go above the selected Service at full width and the Source below it.
+  Where the form itself is narrower than 600px (a container query, so also beside the navigation at 992px) labels go
+  above their controls. Below `sm`, Preview shows as an icon.
 
 **Variables tab** has three small cards, in this order. Each card's explanation sits in an ⓘ tooltip beside
 its title, and none repeats "next deploy": the banner below says it once. The two variable lists are the §4.5
@@ -228,8 +260,7 @@ eye already tell), row actions shown on hover or keyboard focus and always on to
 
 1. **Compose variables**: the Compose's own variables (add, edit, delete, secret flag, reveal, copy, paste). A row
 whose key is also an Environment Variable carries an `overrides <environment>` tag on the same line; its tooltip
-shows the Environment value, masked as `••••` when that Environment Variable is secret. The Editor tab's
-Environment card counts distinct keys across both.
+shows the Environment value, masked as `••••` when that Environment Variable is secret.
 2. **Variable Sets**: the Compose's named sets (ADR-0015), one `line` tab per set labelled with its name and entry
 count. **New set** sits in the card header (the empty state's button alone while there are none); a new set's
 tab opens once it is created. Each pane starts with a line naming the Services that bind the set ("Bound to db,
@@ -275,15 +306,12 @@ has deployed before and `domainsChangedAt >= lastDeployedAt`. Above the tabs, a 
   name, both copyable, the stable Internal hostname pattern `<service>.<project name>.internal` (not copyable, it
   has a placeholder) with one line on which Services get it (ADR-0014), and the note that these never change
   (ADR-0005, ADR-0011).
-- **Editor**: `docker-compose.yml` label, with "Only an admin changes this file" beside it for everyone else,
-  `Preview` and a full screen button. Below the `sm` breakpoint `Preview` drops its text and keeps icon, tooltip
-  and aria-label.
 - **Preview**: a read-only modal with the file a deploy would write for the current draft — the environment
   file, the Domains tab's Traefik labels, and relist-network with its `.internal` aliases where needed; `${KEY}` left as references, never values.
   It loads once per opening, says when the draft is unsaved, shows the deploy's warnings as `warning` alerts
   and a refusal as an inline `error` alert (not a toast), and copies the whole file from the title. Its
   Monaco model has its own `path`, never the editor's.
-- **Full screen editor**: the icon-only button in the editor header opens the same file — one Monaco
+- **Full screen editor**: the icon-only button in the sheet's head opens the same file — one Monaco
   model, shared by `path`, so the two editors are the same document rather than a synced copy — in a
   true full screen modal. A 56px toolbar carries the filename, the `project / environment / compose`
   trail, the status tag, the header's `Unsaved changes`, `Discard` and `Save`, and a close button, plus the standing line that
@@ -298,10 +326,6 @@ has deployed before and `domainsChangedAt >= lastDeployedAt`. Above the tabs, a 
   gets the `EmptyState` with a `Manage` link to the Environment's Variables tab; while the Compose Variables
   load, or if they fail (a warning), it does not claim an empty or complete list. Esc and the close button close the
   modal; the draft survives both, and the modal closes itself if the Compose changes underneath it.
-- **Status rail**: overall tag + "Checked 3 minutes ago"; one row per Service the host has a container
-  of, running or not (name, state tag, image, ports); an alert that names each Service needing
-  attention and why ("importer has stopped with exit code 1"), with **Open logs** filtered to those
-  Services; `Deploy now` when nothing has ever run. The state words are in §5.
 - **The status stays true while the page is open**: it is read again every 30 seconds, not while the
   browser tab is hidden, and at once when the tab is shown again. A read shows no spinner, a failed one
   changes nothing, and none touches unsaved text. When somebody else saved the file under unsaved edits,
@@ -312,8 +336,6 @@ has deployed before and `domainsChangedAt >= lastDeployedAt`. Above the tabs, a 
   Addresses stop answering, and that Volumes and files stay and Deploy starts it again. No name to type.
 - **Leaving asks first** when it would lose something: unsaved edits, an open terminal session, or both in
   one dialog. Changing tabs inside the Compose never asks.
-- **Environment**: which Environment supplies variables, count, and how to reference them.
-- **Activity**: this Compose's recent actions.
 - **Logs tab** (read on open, not a drawer): service filter (every Service the host or the logs name,
   stopped ones too), line count, copy; `Follow` is visible but disabled, with a tooltip
   explaining that streaming is out of v1 scope.
@@ -707,7 +729,7 @@ counts.
 | Not deployed | `total = 0`, never deployed | **dashed outline** tag, `Not deployed` | Must not read as "healthy but empty" |
 
 - In dense table cells use the dot form (`● Running 2/2`) instead of a filled tag.
-- On the Compose screen the header and rail tag also use the status's per-Service entries
+- On the Compose screen the header tag also uses the status's per-Service entries
   (`web/src/data/service-state.ts`): it names the Service in trouble (`1/2 · importer stopped`), and a
   Service that ended without an error and is not meant to stay up is work done, not an outage
   (`Running · 1 finished`, green).
@@ -746,7 +768,8 @@ counts.
   `colorFillQuaternary`. No hex values in screen code.
 - One `PageHeader` per screen: title + tags, secondary description, right-aligned actions, hairline
   bottom border. The Compose screen has its own `ComposeHeader` instead (§4.6), because its tab bar is part of it.
-- Cards group; they do not decorate. A card holding one line of text should not be a card.
+- Cards group; they do not decorate. A card holding one line of text should not be a card. Settings of one thing
+  are rows on one sheet (`SettingRow`), not a card per group (§4.6).
 - Editor screens are the exception to max-width: the Compose screen uses the whole 1280px column,
   with the editor sized to its content, between `LAYOUT.editorAutoMinHeight` and
   `LAYOUT.editorAutoMaxHeight`.
@@ -764,7 +787,7 @@ counts.
   scrolls as one document, exactly like every other screen.
 - Controls stay 32px tall (DESIGN.md); only in-table actions drop to `size="small"`.
 - Responsive rules: below 992px the sider collapses to zero, page actions wrap under the title,
-  tables scroll horizontally, and the Compose rail stacks under the editor.
+  tables scroll horizontally, and the Compose screen's Editor sheet becomes one column (§4.6).
 
 ## 7. Component patterns
 
@@ -774,6 +797,8 @@ Reusable pieces live in `web-design/src/components/`; port them into `web/src/` 
 | --- | --- | --- |
 | `PageHeader` | `components/primitives.tsx` | Every screen opens with exactly one, but the Compose screen. |
 | `ComposeHeader` | `components/compose/ComposeHeader.tsx` | The Compose screen's title row and tab bar in one block, with unsaved edits, `⋮` and Deploy. |
+| `EditorSheet` | `components/compose/EditorSheet.tsx` | The Compose screen's Editor tab: Services, Source, and the selected Service as a form or in the file (§4.6). |
+| `SettingRow` | `components/compose/SettingRow.tsx` | One setting: label left, control right, one note or error under it. `TextButton` is a link inside a note, `ReadOnlyNote` a value only YAML mode can change. |
 | `StatCard` | `components/primitives.tsx` | Label, value, 12px hint, optional icon chip. Four per row. |
 | `ComposeStatusTag` / `ComposeStatusInline` | `components/primitives.tsx` | Tag form for headers/cards, dot form for tables. |
 | `EmptyState` | `components/primitives.tsx` | Glyph + title + one-line explanation + the action that resolves it. |

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { composeTag, needsAttention, restartPolicies, serviceViews } from './service-state';
+import { composeTag, needsAttention, restartPolicies, serviceViews, stateWords, troubleText } from './service-state';
 import type { ServiceStatus } from './types';
 
 const YAML = `services:
@@ -154,5 +154,31 @@ describe('composeTag', () => {
     ['an answer without Services', { ...compose(undefined), status: { running: 1, total: 2 } }],
   ])('keeps the usual tag: %s', (_name, input) => {
     expect(composeTag(input)).toBeUndefined();
+  });
+});
+
+describe('stateWords', () => {
+  const words = (status: ServiceStatus) => stateWords(serviceViews(compose([status]), [status.name])[0], status);
+
+  it.each([
+    ['running without a health check', on('api'), 'Running'],
+    ['running and healthy', on('api', { health: 'healthy' }), 'Running, healthy'],
+    ['unhealthy', on('api', { health: 'unhealthy' }), 'Unhealthy'],
+    ['ended with an error', off('api', 1), 'Stopped, exit code 1'],
+    ['ended by somebody', off('api', 0), 'Stopped'],
+    ['one of three containers down', off('api', 137, { running: 2, total: 3 }), 'Stopped, exit code 137, 2 of 3 running'],
+  ] as const)('says it in words: %s', (_name, status, expected) => {
+    expect(words(status)).toBe(expected);
+  });
+});
+
+describe('troubleText', () => {
+  it.each([
+    [off('api', 1), 'api stopped with exit code 1'],
+    [off('api', 0), 'api stopped'],
+    [on('api', { running: 0, state: 'restarting' }), 'api keeps restarting'],
+    [on('api', { health: 'unhealthy' }), 'The health check of api is failing'],
+  ] as const)('%#', (status, expected) => {
+    expect(troubleText(serviceViews(compose([status]), ['api'])[0])).toBe(expected);
   });
 });

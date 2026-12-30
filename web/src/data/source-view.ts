@@ -12,7 +12,7 @@ export type SourceCardState = {
   noKey: boolean;
 };
 
-/** What the Source card shows, given the Source and the Compose's last successful build (if any). */
+/** What the Source block shows, given the Source and the Compose's last successful build (if any). */
 export function sourceCardState(src: ComposeSource | null, lastBuilt: Deployment | undefined): SourceCardState {
   if (!src) {
     return { kind: 'none', title: 'No Source', builtLine: '', newCommits: false, notBuilt: false, noKey: false };
@@ -53,8 +53,6 @@ export function yamlServices(yaml: string, onlyBuilt = false): string[] {
     .map((item) => String(item.key))
     .filter((name) => !onlyBuilt || doc.hasIn(['services', name, 'build']));
 }
-
-export const buildServices = (yaml: string): string[] => yamlServices(yaml, true);
 
 /** `owner/repo` from `git@host:owner/repo.git` or `ssh://git@host:port/owner/repo.git`; the URL itself when it has no two path segments. */
 export function repoName(url: string): string {

@@ -5,6 +5,7 @@ import { folderToContext, parseFolderInput } from '../../data/compose-simple/fol
 import type { Reach } from '../../data/compose-simple/reach';
 import { validateServiceName, type NewService } from '../../data/compose-simple/services';
 import type { ComposeSource } from '../../data/types';
+import { REACH_LABEL } from './sections/ReachSection';
 
 function repoName(repoUrl: string): string {
   return repoUrl
@@ -28,7 +29,7 @@ export function AddServiceModal({
   onAdd(input: NewService): void;
 }) {
   return (
-    <Modal destroyOnHidden footer={null} onCancel={onCancel} open={open} title="Add a service" width={560}>
+    <Modal destroyOnHidden footer={null} onCancel={onCancel} open={open} title="Add a Service" width={560}>
       <AddServiceForm existing={existing} onAdd={onAdd} onCancel={onCancel} source={source} />
     </Modal>
   );
@@ -116,9 +117,9 @@ function AddServiceForm({
       <Form.Item label="Who can reach it">
         <Radio.Group name="add-service-reach" onChange={(event) => setReach(event.target.value)} value={reach}>
           <Flex gap={8} vertical>
-            <Radio value="compose">Only this Compose</Radio>
-            <Radio value="others">Other Composes</Radio>
-            <Radio value="internet">The internet</Radio>
+            <Radio value="compose">{REACH_LABEL.compose}</Radio>
+            <Radio value="others">{REACH_LABEL.others}</Radio>
+            <Radio value="internet">{REACH_LABEL.internet}</Radio>
           </Flex>
         </Radio.Group>
       </Form.Item>

@@ -1,3 +1,4 @@
+import { CloseOutlined } from '@ant-design/icons';
 import { App, Button, Flex, Input, Select, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 
@@ -10,9 +11,9 @@ import {
   setMount,
   type Mount,
 } from '../../../data/compose-simple/storage';
-import type { SectionProps } from '../SimpleEditor';
+import { ReadOnlyNote, SettingRow, TextButton, Word } from '../../compose/SettingRow';
+import type { SectionProps } from '../types';
 import type { Edit } from '../useSimpleDraft';
-import { ReadOnlyNote, SectionBlock } from './SectionBlock';
 
 type Writable = Exclude<Mount, { kind: 'other' }>;
 type RowDraft = { kind: 'named' | 'host'; source: string; target: string };
@@ -106,46 +107,60 @@ function MountRow({
   };
 
   return (
-    <Flex gap={8} vertical>
-      <Flex gap={8}>
-        <Select
-          onChange={changeKind}
-          options={[
-            { label: 'Named volume', value: 'named' },
-            { label: 'Host folder', value: 'host' },
-          ]}
-          style={{ width: 150 }}
-          value={row.kind}
-        />
-        <Input
-          aria-label="Source"
-          onBlur={settle}
-          onChange={(event) => type({ source: event.target.value })}
-          onPressEnter={settle}
-          placeholder={row.kind === 'named' ? 'data' : '/srv/data'}
-          status={error ? 'error' : undefined}
-          value={row.source}
-        />
-        <Input
-          aria-label="Target"
-          onBlur={settle}
-          onChange={(event) => type({ target: event.target.value })}
-          onPressEnter={settle}
-          placeholder="/data"
-          value={row.target}
-        />
-        <Button aria-label="Remove storage" onClick={onRemove}>
-          Remove
-        </Button>
+    <Flex gap={4} vertical>
+      {/* Two halves, so a narrow form breaks between them: what it is, and where it goes. */}
+      <Flex gap={8} wrap>
+        <Flex gap={8} style={{ flex: '1 1 280px' }}>
+          <Select
+            aria-label="Kind of storage"
+            onChange={changeKind}
+            options={[
+              { label: 'Named volume', value: 'named' },
+              { label: 'Host folder', value: 'host' },
+            ]}
+            style={{ flex: 'none', width: 142 }}
+            value={row.kind}
+          />
+          <Input
+            aria-label="Source"
+            onBlur={settle}
+            onChange={(event) => type({ source: event.target.value })}
+            onPressEnter={settle}
+            placeholder={row.kind === 'named' ? 'data' : '/srv/data'}
+            status={error ? 'error' : undefined}
+            style={{ minWidth: 0 }}
+            value={row.source}
+          />
+        </Flex>
+        <Flex align="center" gap={8} style={{ flex: '1 1 280px' }}>
+          <Word>at</Word>
+          <Input
+            aria-label="Target"
+            onBlur={settle}
+            onChange={(event) => type({ target: event.target.value })}
+            onPressEnter={settle}
+            placeholder="/data"
+            style={{ minWidth: 0 }}
+            value={row.target}
+          />
+          <Button aria-label="Remove storage" icon={<CloseOutlined />} onClick={onRemove} type="text" />
+        </Flex>
       </Flex>
-      {error && <Typography.Text type="danger">{error}</Typography.Text>}
+      {error && (
+        <Typography.Text role="alert" style={{ fontSize: 13 }} type="danger">
+          {error}
+        </Typography.Text>
+      )}
       {row.kind === 'host' && complete(row) && mayNeedApproval(row.source.trim()) && (
-        <Typography.Text type="secondary">may need an Approval: checked when you save</Typography.Text>
+        <Typography.Text style={{ fontSize: 13 }} type="secondary">
+          This host folder may need an Approval. That is checked when you save.
+        </Typography.Text>
       )}
     </Flex>
   );
 }
 
+/** Where the Service keeps files outside its container, one line per mount. */
 export function StorageSection({ apply, doc, onInvalid, onOpenYaml, service }: SectionProps) {
   const { modal } = App.useApp();
   const storage = readStorage(doc, service);
@@ -155,9 +170,9 @@ export function StorageSection({ apply, doc, onInvalid, onOpenYaml, service }: S
 
   if (storage.kind === 'readOnly') {
     return (
-      <SectionBlock title="Storage">
+      <SettingRow label="Storage">
         <ReadOnlyNote at={{ key: 'volumes', service }} onOpenYaml={onOpenYaml} reason={storage.reason} />
-      </SectionBlock>
+      </SettingRow>
     );
   }
 
@@ -181,23 +196,36 @@ export function StorageSection({ apply, doc, onInvalid, onOpenYaml, service }: S
     return written;
   };
 
+  const add = !adding && <TextButton onClick={() => setAdding(true)}>Add storage</TextButton>;
+
+  if (rows.length === 0 && !adding) {
+    return (
+      <SettingRow label="Storage">
+        <Flex align="center" gap="0 8px" style={{ minHeight: 32 }} wrap>
+          <Typography.Text>None. Files it writes are lost when its container is replaced.</Typography.Text>
+          {add}
+        </Flex>
+      </SettingRow>
+    );
+  }
+
   return (
-    <SectionBlock title="Storage">
-      {rows.length === 0 && !adding && (
-        <Typography.Text type="secondary">{`None. Files ${service} writes inside its container are lost on each deploy.`}</Typography.Text>
-      )}
+    <SettingRow label="Storage" note={<>{rows.some((mount) => mount.kind !== 'other') && 'Files here survive a deploy. '}{add}</>}>
       {rows.map((mount, index) =>
         mount.kind === 'other' ? (
-          <Flex gap={8} key={`${generation}:${index}`}>
-            <Typography.Text code>{mount.text}</Typography.Text>
+          <Flex align="center" gap={8} justify="space-between" key={`${generation}:${index}`}>
+            <Typography.Text code style={{ overflowWrap: 'anywhere' }}>
+              {mount.text}
+            </Typography.Text>
             <Button
+              aria-label="Remove storage"
+              icon={<CloseOutlined />}
               onClick={() => {
                 run((d) => removeMount(d, service, index));
                 setGeneration((n) => n + 1);
               }}
-            >
-              Remove
-            </Button>
+              type="text"
+            />
           </Flex>
         ) : (
           <MountRow
@@ -230,11 +258,6 @@ export function StorageSection({ apply, doc, onInvalid, onOpenYaml, service }: S
           }}
         />
       )}
-      {!adding && (
-        <div>
-          <Button onClick={() => setAdding(true)}>+ Add storage</Button>
-        </div>
-      )}
-    </SectionBlock>
+    </SettingRow>
   );
 }

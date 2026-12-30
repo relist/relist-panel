@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ComposeSource, Deployment } from './types';
-import { buildServices, repoName, sourceCardState, sourceLoadState } from './source-view';
+import { repoName, sourceCardState, sourceLoadState, yamlServices } from './source-view';
 
 function git(overrides: Partial<ComposeSource> = {}): ComposeSource {
   return {
@@ -91,14 +91,14 @@ describe('sourceCardState', () => {
   });
 });
 
-describe('buildServices', () => {
+describe('yamlServices, only the built ones', () => {
   it('lists Services with build:, keeping YAML order', () => {
     const yaml = 'services:\n  db:\n    image: postgres\n  api:\n    build: ./src/api\n  web:\n    build:\n      context: ./src/web\n';
-    expect(buildServices(yaml)).toEqual(['api', 'web']);
+    expect(yamlServices(yaml, true)).toEqual(['api', 'web']);
   });
 
   it('is empty for broken YAML', () => {
-    expect(buildServices('services: [')).toEqual([]);
+    expect(yamlServices('services: [', true)).toEqual([]);
   });
 });
 

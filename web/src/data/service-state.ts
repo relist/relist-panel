@@ -124,6 +124,22 @@ export function needsAttention(view: ServiceView): boolean {
   return view.key === 'stopped' || view.key === 'restarting' || view.key === 'unhealthy';
 }
 
+/** The state in words for the head of a Service: "Running, healthy", "Stopped, exit code 1". */
+export function stateWords(view: ServiceView, status?: ServiceStatus): string {
+  const words = [view.label];
+  if (view.key === 'running' && status?.health === 'healthy') words.push('healthy');
+  if (view.key === 'stopped' && view.exitCode !== 0) words.push(`exit code ${view.exitCode}`);
+  if (status && status.total > 1 && status.running < status.total) words.push(`${status.running} of ${status.total} running`);
+  return words.join(', ');
+}
+
+/** What is wrong with a Service that needs attention, as one sentence without its period. */
+export function troubleText({ exitCode, key, name }: ServiceView): string {
+  if (key === 'unhealthy') return `The health check of ${name} is failing`;
+  if (key === 'restarting') return `${name} keeps restarting`;
+  return exitCode === 0 ? `${name} stopped` : `${name} stopped with exit code ${exitCode}`;
+}
+
 export type ComposeTag = { badge: 'default' | 'error' | 'success' | 'warning'; hint: string; label: string };
 
 /**

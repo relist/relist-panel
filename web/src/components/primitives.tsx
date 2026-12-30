@@ -101,15 +101,6 @@ export function ComposeStatusInline({
   );
 }
 
-/** One Service's state as the Compose screen words it (`service-state.ts`). */
-export function ServiceViewTag({ view }: { view: ServiceView }) {
-  return (
-    <Tag color={view.badge === 'default' ? undefined : view.badge} variant="filled">
-      {view.label}
-    </Tag>
-  );
-}
-
 /** One running Container's own state, for the Monitor tab. */
 export function ServiceStateTag({ service }: { service: ComposeService }) {
   const meta = SERVICE_STATE_META[service.state];
