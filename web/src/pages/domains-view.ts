@@ -6,69 +6,132 @@ import type { Compose, Domain, DomainInput } from '../data/types';
  * or a store.
  */
 
-/** The Add/Edit form's values: the API payload plus the switch that is not sent. */
-export type DomainFormValues = DomainInput & { customEntrypoint: boolean };
+/** HTTPS as the one question it is to a person; the API has a switch, a provider and a resolver name. */
+export type HttpsChoice = 'off' | 'letsencrypt' | 'uploaded' | 'custom';
+
+export function httpsChoice(domain: Pick<DomainInput, 'https' | 'certProvider'>): HttpsChoice {
+  if (!domain.https) return 'off';
+  return domain.certProvider === 'none' ? 'uploaded' : domain.certProvider;
+}
+
+/** What the API stores for a choice; a resolver name goes only with the choice that uses it. */
+export function httpsFields(choice: HttpsChoice, resolver: string): Pick<DomainInput, 'https' | 'certProvider' | 'certResolver'> {
+  return {
+    certProvider: choice === 'letsencrypt' || choice === 'custom' ? choice : 'none',
+    certResolver: choice === 'custom' ? resolver.trim() : '',
+    https: choice !== 'off',
+  };
+}
+
+/** The Add and Edit dialog's values. An empty path or entrypoint is the default one. */
+export type DomainFormValues = Omit<DomainInput, 'https' | 'certProvider' | 'port'> & {
+  httpsChoice: HttpsChoice;
+  /** `null` while the field is empty. */
+  port: number | null;
+};
+
+/** `/` changes nothing, so the dialog shows it as an empty field. */
+const shownPath = (path: string) => (path === '/' ? '' : path);
+const sentPath = (path: string) => path.trim() || '/';
 
 /** The form's starting values; an existing domain fills them from its stored fields. */
 export function domainFormValues(domain?: Domain): DomainFormValues {
   if (!domain) {
     return {
       host: '',
-      path: '/',
-      internalPath: '/',
+      path: '',
+      internalPath: '',
       stripPath: false,
       service: '',
       port: 80,
       entrypoint: '',
-      https: false,
-      certProvider: 'none',
+      httpsChoice: 'off',
       certResolver: '',
       middlewares: [],
       authGroupId: null,
-      customEntrypoint: false,
     };
   }
   return {
     host: domain.host,
-    path: domain.path,
-    internalPath: domain.internalPath,
+    path: shownPath(domain.path),
+    internalPath: shownPath(domain.internalPath),
     stripPath: domain.stripPath,
     service: domain.service,
     port: domain.port,
     entrypoint: domain.entrypoint,
-    https: domain.https,
-    // An HTTP domain is stored with provider "none", so switching HTTPS on
-    // starts from None, the default (ADR-0022).
-    certProvider: domain.https ? domain.certProvider : 'none',
-    certResolver: domain.https ? domain.certResolver : '',
+    httpsChoice: httpsChoice(domain),
+    certResolver: domain.certResolver,
     middlewares: [...domain.middlewares],
     authGroupId: domain.authGroupId,
-    customEntrypoint: domain.entrypoint !== '',
   };
 }
 
-/**
- * The payload for the API. A field whose switch is off is cleared rather than
- * sent with a stale value: a hidden entrypoint, a provider and resolver with
- * HTTPS off, and a resolver unless the provider is custom.
- */
+/** The payload for the API. */
 export function domainInput(values: DomainFormValues): DomainInput {
-  const https = values.https;
-  const certProvider = https ? values.certProvider : 'none';
   return {
     host: values.host,
-    path: values.path,
-    internalPath: values.internalPath,
+    path: sentPath(values.path),
+    internalPath: sentPath(values.internalPath),
     stripPath: values.stripPath,
     service: values.service,
-    port: values.port,
-    entrypoint: values.customEntrypoint ? values.entrypoint : '',
-    https,
-    certProvider,
-    certResolver: certProvider === 'custom' ? values.certResolver : '',
+    // The form requires a port; the server refuses 0 on the field.
+    port: values.port ?? 0,
+    entrypoint: values.entrypoint.trim(),
+    ...httpsFields(values.httpsChoice, values.certResolver),
     middlewares: values.middlewares,
     authGroupId: values.authGroupId,
   };
+}
+
+/** A host as the server accepts it (`validHost` in internal/domains): no scheme, port, path or wildcard. */
+const HOST_PATTERN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/;
+
+const validHost = (host: string) => host.length <= 253 && HOST_PATTERN.test(host);
+
+/** A path as the server accepts it (`validPath`); only the one in the router's rule may hold no comma. */
+const validPath = (path: string) => path.startsWith('/') && path.length <= 255 && !/[`$ ?#\p{Cc}]/u.test(path);
+
+const ENTRYPOINT_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** `on` names an entrypoint whose scheme and port the panel cannot know; `from` is then an address without them. */
+export type DomainExample = { from: string; on?: string; to: string };
+
+/**
+ * One request and what the Service sees of it, in the order of the Traefik
+ * labels: the path is removed, then the other one is added in front
+ * (internal/domains/labels.go). `undefined` until the fields say enough, and
+ * for what the server would refuse.
+ */
+export function domainExample(
+  values: Pick<DomainFormValues, 'entrypoint' | 'host' | 'httpsChoice' | 'internalPath' | 'path' | 'port' | 'service' | 'stripPath'>,
+): DomainExample | undefined {
+  const host = values.host.trim().toLowerCase();
+  const path = sentPath(values.path);
+  const front = sentPath(values.internalPath);
+  if (!validHost(host) || !values.service || !values.port || !validPath(path) || path.includes(',') || !validPath(front)) return undefined;
+  const http = values.httpsChoice === 'off';
+  const usual = http ? 'web' : 'websecure';
+  const entrypoint = values.entrypoint.trim() || usual;
+  if (!ENTRYPOINT_PATTERN.test(entrypoint)) return undefined;
+  const on = entrypoint === usual ? {} : { on: entrypoint };
+  const root = entrypoint === usual ? `${http ? 'http' : 'https'}://${host}` : host;
+  const target = `${values.service}:${values.port}`;
+  // Nothing about the path is set, so a path in the example would only raise questions.
+  if (path === '/' && front === '/') return { from: root, ...on, to: target };
+  const asked = path === '/' ? '/users' : `${path.replace(/\/$/, '')}/users`;
+  const kept = values.stripPath && path !== '/' ? '/users' : asked;
+  return { from: `${root}${asked}`, ...on, to: `${target}${front === '/' ? '' : front}${kept}` };
+}
+
+/** Whether a Domain uses anything the dialog keeps folded. Removing the path does nothing without one, so it does not count by itself. */
+export function usesMoreOptions(domain: Domain): boolean {
+  return (
+    shownPath(domain.path) !== '' ||
+    shownPath(domain.internalPath) !== '' ||
+    domain.authGroupId !== null ||
+    domain.middlewares.length > 0 ||
+    domain.entrypoint !== ''
+  );
 }
 
 /**

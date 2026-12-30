@@ -63,7 +63,7 @@ describe('CertificatesPage', () => {
     expect(screen.getByText('Expired')).toBeTruthy();
     expect(
       screen.getByText(
-        'Traefik serves an uploaded certificate to any HTTPS domain set to provider None whose host it covers. Changes apply immediately.',
+        'Traefik serves an uploaded certificate to every Domain it covers whose HTTPS is “Yes, with a certificate from the Certificates page”. Changes apply immediately.',
       ),
     ).toBeTruthy();
   });

@@ -25,7 +25,7 @@ A host and path that Traefik routes to one Service's port in a Compose, managed 
 _Avoid_: Route, Hostname (as the entity name)
 
 **Certificate**:
-A TLS certificate and its private key, uploaded by the operator to the host-wide Certificates page and handed to Traefik's file provider. Traefik serves it to any HTTPS Domain on provider None whose host it covers, chosen by SNI; the panel does not link a Certificate to a Domain (ADR-0022).
+A TLS certificate and its private key, uploaded by the operator to the host-wide Certificates page and handed to Traefik's file provider. Traefik serves it to any Domain whose HTTPS is "with a certificate from the Certificates page" (stored as provider `none`) and whose host it covers, chosen by SNI; the panel does not link a Certificate to a Domain (ADR-0022).
 _Avoid_: SSL, Cert (as the entity name), Certificate resolver (that is how Traefik obtains certificates, e.g. Let's Encrypt)
 
 **Basic auth group**:

@@ -293,11 +293,12 @@ elsewhere), upload it on the **Certificates** page: a name, the certificate
 with its chain (server certificate first), and an unencrypted private key, both
 as PEM. The panel writes each one into Traefik's file-provider directory,
 `RELIST_DATA_DIR/.traefik/dynamic/`, and Traefik picks it up at once, with no
-redeploy. Traefik serves it to any HTTPS Domain set to Certificate Provider
-**None** whose host it covers, chosen by SNI, wildcards included; the panel does
+redeploy. Traefik serves it to any Domain whose HTTPS is **Yes, with a
+certificate from the Certificates page** and whose host it covers, chosen by
+SNI, wildcards included; the panel does
 not link a certificate to a Domain and does not check that one covers a host. A
-Domain with no covering certificate gets Traefik's self-signed default. New
-HTTPS Domains start on **None**. To renew, use **Replace** on the same
+Domain with no covering certificate gets Traefik's self-signed default. To
+renew, use **Replace** on the same
 certificate rather than adding a second one: when two certificates cover a host,
 Traefik picks either. Check what a host serves with
 `openssl s_client -servername <host> -connect <host>:443`.
@@ -316,10 +317,11 @@ group** on the **Basic auth** page (Admins only): a name and any number of users
 each a username and a password. The page can generate a 24-character password
 and show or copy any user's password again later; each reveal is recorded in the
 Audit log, and the password itself never is. Then pick the group in the
-**Basic auth** field of the Domain form (Editors can pick, Admins can also make a
-group there). Traefik asks for a username and password of that group before it
-passes a request on; the HTTP to HTTPS redirect happens first, so credentials
-are only ever asked for over HTTPS. A Domain uses one group, or none.
+**Sign-in** field of the Domain dialog, under "Path, sign-in and Traefik
+options" (Editors can pick, Admins can also make a group there). Traefik asks
+for a username and password of that group before it passes a request on; the
+HTTP to HTTPS redirect happens first, so credentials are only ever asked for
+over HTTPS. A Domain uses one group, or none.
 
 The panel writes each group into Traefik's file-provider directory,
 `RELIST_DATA_DIR/.traefik/dynamic/` (`auth-<id>.yml`, bcrypt hashes only), so
