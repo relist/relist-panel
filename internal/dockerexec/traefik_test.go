@@ -47,12 +47,15 @@ func foundAnswers() map[string]string {
 	return map[string]string{projectArgv: "relist\n", traefikArgv: "abc123\n"}
 }
 
+// The signal goes through `docker exec`, never `docker kill`: Docker counts a
+// kill with any signal as a manual stop, so `restart: unless-stopped` would
+// leave Traefik down after the next reboot or crash.
 func TestTraefikReopenArgv(t *testing.T) {
 	d, r := newTestTraefikDocker(foundAnswers())
 	if err := d.Reopen(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"docker", "kill", "--signal=USR1", "abc123"}
+	want := []string{"docker", "exec", "abc123", "kill", "-USR1", "1"}
 	if got := r.calls[len(r.calls)-1]; !reflect.DeepEqual(got, want) {
 		t.Fatalf("argv = %q, want %q", got, want)
 	}

@@ -183,6 +183,13 @@ docker restart relist-traefik
 Copy both files: `docker restart` does not run `traefik-config`, so Traefik reads
 `traefik.yml` as it is. `docker compose up -d` would regenerate it from the override.
 
+**Traefik stays down after a reboot** while every other Container is back: `docker ps -a`
+shows `Exited (0)`, and its log ends with a normal shutdown. Docker holds it as stopped by
+hand, which `restart: unless-stopped` respects. `docker start relist-traefik` brings it back
+and clears that mark. Panels that rotated the Access log with `docker kill --signal=USR1`
+set the mark at every rotation (ADR-0027). After updating from one, run
+`docker restart relist-traefik` once, because an update does not always recreate Traefik.
+
 **The Access log stays empty.** Check that **Access log** is on in Settings and that the
 last apply ended `ok`. A rotation error shows under the Access logs tab.
 

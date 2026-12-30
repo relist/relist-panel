@@ -49,12 +49,16 @@ func (d *TraefikDocker) id(ctx context.Context) (string, error) {
 	return installTraefik(ctx, d.docker, d.hostname())
 }
 
+// Reopen sends USR1 from inside the Container. `docker kill --signal=USR1`
+// would reach Traefik too, but Docker records a kill with any signal as a
+// manual stop, and `restart: unless-stopped` then leaves Traefik down after the
+// next reboot or crash (ADR-0027).
 func (d *TraefikDocker) Reopen(ctx context.Context) error {
 	id, err := d.id(ctx)
 	if err != nil {
 		return err
 	}
-	_, err = d.docker(ctx, "kill", "--signal=USR1", id)
+	_, err = d.docker(ctx, "exec", id, "kill", "-USR1", "1")
 	return err
 }
 
