@@ -21,6 +21,9 @@ func (s *Service) Run(ctx context.Context) {
 		logf("requeue interrupted scans: %v", err)
 	}
 	s.startup(ctx)
+	// Everything scanned in one go is one report, made once the queue is
+	// empty. The first covers what a restart cut off.
+	unreported := true
 	for ctx.Err() == nil {
 		task, ok, err := s.d.Store.Next(ctx)
 		if err != nil {
@@ -29,6 +32,9 @@ func (s *Service) Run(ctx context.Context) {
 			continue
 		}
 		if !ok {
+			if unreported {
+				unreported = !s.report(ctx)
+			}
 			select {
 			case <-ctx.Done():
 			case <-s.wake:
@@ -46,6 +52,7 @@ func (s *Service) Run(ctx context.Context) {
 			continue
 		}
 		s.process(ctx, task)
+		unreported = unreported || task.Kind == KindImage
 		s.working.Store(false)
 		if ctx.Err() != nil {
 			// A shutdown interrupted the task: it stays started, so the next

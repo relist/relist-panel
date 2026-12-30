@@ -1,4 +1,4 @@
-import { AppstoreOutlined, AuditOutlined, BuildOutlined, CloudDownloadOutlined, CloudUploadOutlined, CloudServerOutlined, ConsoleSqlOutlined, ContainerOutlined, DashboardOutlined, DatabaseOutlined, FolderOutlined, GlobalOutlined, KeyOutlined, LockOutlined, MenuOutlined, RocketOutlined, SafetyCertificateOutlined, SafetyOutlined, SettingOutlined, SyncOutlined, TeamOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, AuditOutlined, BellOutlined, BuildOutlined, CloudDownloadOutlined, CloudUploadOutlined, CloudServerOutlined, ConsoleSqlOutlined, ContainerOutlined, DashboardOutlined, DatabaseOutlined, FolderOutlined, GlobalOutlined, KeyOutlined, LockOutlined, MenuOutlined, RocketOutlined, SafetyCertificateOutlined, SafetyOutlined, SettingOutlined, SyncOutlined, TeamOutlined } from '@ant-design/icons';
 import {
   Alert,
   App,
@@ -22,6 +22,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router';
 
+import { AlertsBell } from '../components/AlertsBell';
 import { DiskPressureFooter } from '../components/DiskPressureFooter';
 import { PanelVersionFooter } from '../components/PanelVersionFooter';
 import { PasswordFromEnvBanner } from '../components/PasswordFromEnvBanner';
@@ -127,6 +128,8 @@ export function AppShell() {
             ? 'panel-update'
           : resolved.pattern === 'panel-settings'
             ? 'panel-settings'
+          : resolved.pattern === 'notifications'
+            ? 'notifications'
           : resolved.pattern === 'images'
             ? 'images'
           : resolved.pattern === 'builders'
@@ -247,6 +250,7 @@ export function AppShell() {
         { key: 'users', icon: <TeamOutlined />, label: 'Users' },
         { key: 'panel-update', icon: <CloudDownloadOutlined />, label: 'Panel update' },
         { key: 'panel-settings', icon: <SettingOutlined />, label: 'Panel settings' },
+        { key: 'notifications', icon: <BellOutlined />, label: 'Notifications' },
       ],
     },
     recentProjects,
@@ -261,6 +265,7 @@ export function AppShell() {
     if (key === 'docker') return navigate(paths.docker);
     if (key === 'panel-update') return navigate(paths.panelUpdate);
     if (key === 'panel-settings') return navigate(paths.panelSettings);
+    if (key === 'notifications') return navigate(paths.notifications);
     if (key === 'images') return navigate(paths.images);
     if (key === 'builders') return navigate(paths.builders);
     if (key === 'registry') return navigate(paths.registry);
@@ -294,6 +299,8 @@ export function AppShell() {
         trail.push({ title: <Link to={paths.overview}>Overview</Link> }, { title: 'Panel update' });
       } else if (resolved?.pattern === 'panel-settings') {
         trail.push({ title: <Link to={paths.overview}>Overview</Link> }, { title: 'Panel settings' });
+      } else if (resolved?.pattern === 'notifications') {
+        trail.push({ title: <Link to={paths.overview}>Overview</Link> }, { title: 'Notifications' });
       } else if (resolved?.pattern === 'images') {
         trail.push({ title: <Link to={paths.overview}>Overview</Link> }, { title: 'Images' });
       } else if (resolved?.pattern === 'builders') {
@@ -446,7 +453,7 @@ export function AppShell() {
                 child of `space-between` sits at the start — the prototype parked
                 the cluster on the left of the Overview header that way. The
                 cluster's right edge lands on the 24px gutter on every route. */}
-            <Flex align="center" gap={8} style={{ marginInlineStart: 'auto' }}>
+            <Flex align="center" flex="none" gap={8} style={{ marginInlineStart: 'auto' }}>
               {updateStatus && (
                 <Flex align="center" gap={8}>
                   <Text type="secondary">{updateStatus.version}</Text>
@@ -457,6 +464,7 @@ export function AppShell() {
                   )}
                 </Flex>
               )}
+              {adminView && <AlertsBell />}
               <Tooltip title="Re-read container status from the host">
                 <Badge count={attention} offset={[-4, 4]} size="small">
                   <Button

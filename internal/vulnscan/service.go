@@ -24,6 +24,8 @@ type Deps struct {
 	Gate    DeployGate
 	Now     func() time.Time
 	Tick    time.Duration // how often a waiting worker re-checks the Deployment queue
+	// Reporter hears of new Critical CVEs (nil = nobody).
+	Reporter Reporter
 }
 
 // Service owns the scan queue, its worker and scheduler, and the

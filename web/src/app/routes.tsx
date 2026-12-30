@@ -14,6 +14,7 @@ import { BuildersPage } from '../pages/BuildersPage';
 import { ImagesPage } from '../pages/ImagesPage';
 import { MonitoringPage } from '../pages/MonitoringPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
+import { NotificationsPage } from '../pages/NotificationsPage';
 import { PanelSettingsPage } from '../pages/PanelSettingsPage';
 import { PanelUpdatePage } from '../pages/PanelUpdatePage';
 import { OverviewPage } from '../pages/OverviewPage';
@@ -65,6 +66,7 @@ const elements: Record<string, ReactElement> = {
   'docker': <DockerPage />,
   'panel-update': <PanelUpdatePage />,
   'panel-settings': <PanelSettingsPage />,
+  'notifications': <NotificationsPage />,
   'deployments': <DeploymentsPage />,
   'monitoring': <MonitoringPage />,
   'projects': <ProjectsPage />,

@@ -131,8 +131,13 @@ func TestClearCopiedStateClearsLockAndCancels(t *testing.T) {
 	if _, _, err := deployments.NewStore(db).Enqueue(ctx, 1, deployments.ModeDeploy, false, false, time.Now()); err != nil {
 		t.Fatal(err)
 	}
+	db.Exec(`INSERT INTO alerts (kind, subject, lasting, title, since, opened_at) VALUES ('disk_high', 'disk', 1, 'Disk almost full', 1, 1)`)
 	if err := ClearCopiedState(ctx, db, time.Now()); err != nil {
 		t.Fatal(err)
+	}
+	var closed string
+	if err := db.QueryRow(`SELECT close_reason FROM alerts`).Scan(&closed); err != nil || closed != "migrated" {
+		t.Fatalf("the old host's open Alert: %q, %v; want migrated", closed, err)
 	}
 	for _, table := range []string{"migration_lock", "migration_token"} {
 		var n int

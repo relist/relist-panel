@@ -83,7 +83,7 @@ answering one question. A group is a title, not a page: it has no route and no b
 | Data | Where does my data live? | Databases, Backup destinations |
 | Routing | How does traffic get in? | Traefik, Certificates, Basic auth |
 | Security | What is exposed, and who did what? | Vulnerabilities, Audit log |
-| Panel | The panel itself | Users, Panel update |
+| Panel | The panel itself | Users, Panel update, Panel settings, Notifications |
 | Recent Projects | — | the five newest Projects |
 
 A member sees only Projects and Deployments, then Recent Projects.
@@ -650,6 +650,28 @@ tag at once. No badge in the menu.
   started elsewhere, until it ends; there is no polling otherwise. A failed read during the run
   is "Restarting", not an error; a 401 sends you to sign in (sessions can be lost on a rollback).
 
+### 4.16 Notifications (`/notifications`)
+
+What went wrong on this server, and where the panel sends word of it (ADR-0056). Admins only, in the
+side menu's **Panel** group. Two tabs, kept in `?tab=`; both lists re-read themselves every 30
+seconds, so there is no Refresh button.
+
+- **Alerts tab:** a card **Last 30 days** with an **Open only** switch.
+  - **Table:** the Alert (its title links to the page that helps, its text below), Where, Started,
+    Ended (an `Open` tag, how long it lasted, or nothing for one that only happened) and Sent to.
+    Expanding a row shows the error's own words; a row without any has no expander.
+  - **Sent to:** one tag per Notification channel with the state in words, `Ops · Failed`, the worst
+    of its messages first: Failed, Waiting, Sent. The error is in the tooltip.
+  - **Empty:** "Nothing has gone wrong in the last 30 days". The filter alone says "No open alerts".
+- **Channels tab,** two cards:
+  - **Channels:** Name, Type (with the chat or the host, never the URL), Alerts (`All` or `5 of 8`),
+    Last test, Last delivery, and Test / Edit / Delete, as on Backup destinations. Add and Edit are a
+    modal; a blank secret keeps the stored one.
+  - **What to send:** a row per kind, grouped under **Something happened** and **Something is wrong**,
+    a column per channel, a `Checkbox` where they meet. The kinds are a fixed column and the channels
+    scroll sideways. A tick saves at once and only its own box is disabled meanwhile; a refused one
+    goes back, with the reason in an `Alert` above the table. Hidden while there is no channel.
+
 ## 5. Status vocabulary
 
 One vocabulary, everywhere a Compose state appears. Derived entirely from the API's
@@ -681,11 +703,16 @@ One vocabulary, everywhere a Compose state appears. Derived entirely from the AP
   build) links to Panel update; it is hidden until the status has loaded.
   Below the `lg` breakpoint navigation opens as an overlay, preserving the page
   width; its trigger, backdrop or a navigation selection can close it.
-- The header's right cluster (search / refresh / theme / account) is pushed out by
+- The header's right cluster (search / bell / refresh / theme / account) is pushed out by
   `marginInlineStart: 'auto'`, not by `justify="space-between"` alone. The breadcrumb is hidden on
   routes with a single crumb, and the cluster would then be that Flex's only child — which
   `space-between` parks at the start. The cluster's right edge must land on the page gutter (24px),
   i.e. directly under the prototype strip's segmented control.
+- The **bell**, for Admins only, sits before Refresh. Its badge counts the open Alerts, so it shows no
+  number while nothing is wrong now, and its label says it in words (`Notifications, 2 open`). It
+  re-reads the summary every 30 seconds and does not hold the boot splash. It opens a `Popover`: the
+  Notification channels that could not be reached, up to 5 Alerts under **Open now**, up to 5 under
+  **Earlier**, and a link to all of them. A row opens the page its Alert links to.
 - All gaps come from the antd spacing scale (8 / 16 / 24). No magic numbers.
 - Surfaces come from tokens only: page = `colorBgLayout`, cards = `colorBgContainer`, inset blocks =
   `colorFillQuaternary`. No hex values in screen code.

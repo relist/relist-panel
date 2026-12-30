@@ -10,9 +10,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../data/api';
 import { PanelProvider } from '../data/store';
 import { AppShell } from './AppShell';
+import { BootGate } from './BootGate';
 
 afterEach(() => { vi.restoreAllMocks(); });
 beforeEach(() => {
+  vi.spyOn(api, 'alertsSummary').mockResolvedValue({ failing: [], open: 0 });
   vi.spyOn(api, 'hostMetrics').mockResolvedValue({
     window: '15m', from: 'ring', intervalSeconds: 10, partial: true,
     sources: { diskSpace: { available: true } }, samples: [{ at: Date.now(), diskUsed: 800, diskTotal: 1000 } as never],
@@ -206,7 +208,7 @@ describe('Users and non-admins', () => {
       { title: 'Data', items: ['Databases', 'Backup destinations'] },
       { title: 'Routing', items: ['Traefik', 'Certificates', 'Basic auth'] },
       { title: 'Security', items: ['Vulnerabilities', 'Audit log'] },
-      { title: 'Panel', items: ['Users', 'Panel update', 'Panel settings'] },
+      { title: 'Panel', items: ['Users', 'Panel update', 'Panel settings', 'Notifications'] },
       { title: 'Recent Projects', items: [] },
     ]);
   });
@@ -235,6 +237,56 @@ describe('Users and non-admins', () => {
     vi.spyOn(api, 'authStatus').mockResolvedValue({ authenticated: true, user: member, access: { projects: [] } });
     renderShell('/audit');
     expect(await screen.findByText("You don't have permission")).toBeTruthy();
+  });
+});
+
+describe('Notifications bell', () => {
+  const user = { id: 3, email: 'bob@example.com', isAdmin: true, isOwner: false };
+
+  function renderShell() {
+    const router = createMemoryRouter(
+      [{ element: <AppShell />, children: [{ path: '/', element: <h1>Home</h1> }, { path: '/projects', element: <h1>Projects screen</h1> }] }],
+      { initialEntries: ['/projects'] },
+    );
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <App><PanelProvider><BootGate lockSettled look="plain"><RouterProvider router={router} /></BootGate></PanelProvider></App>
+      </SWRConfig>,
+    );
+  }
+
+  beforeEach(() => {
+    vi.spyOn(api, 'account').mockResolvedValue({ email: 'bob@example.com', passwordFromEnv: false, twoFactorEnabled: false, passkeys: [] });
+    vi.spyOn(api, 'listProjects').mockResolvedValue([]);
+    vi.spyOn(api, 'globalDeploymentQueue').mockResolvedValue([]);
+    vi.spyOn(api, 'vulnSummary').mockResolvedValue({ enabled: false } as never);
+    vi.spyOn(api, 'panelUpdateStatus').mockResolvedValue({} as never);
+  });
+
+  it('shows an admin the bell with the open alerts', async () => {
+    vi.spyOn(api, 'authStatus').mockResolvedValue({ authenticated: true, user });
+    vi.mocked(api.alertsSummary).mockResolvedValue({ failing: [], open: 2 });
+    renderShell();
+    expect(await screen.findByRole('button', { name: 'Notifications, 2 open' })).toBeTruthy();
+  });
+
+  it('hides the bell and never asks the API for a member', async () => {
+    vi.spyOn(api, 'authStatus').mockResolvedValue({ authenticated: true, user: { ...user, isAdmin: false }, access: { projects: [] } });
+    renderShell();
+    await screen.findByRole('heading', { name: 'Projects screen' });
+    await waitFor(() => expect(api.globalDeploymentQueue).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByRole('button', { name: /^Notifications/ })).toBeNull();
+    expect(api.alertsSummary).not.toHaveBeenCalled();
+  });
+
+  it('does not wait for the summary to lift the boot splash', async () => {
+    vi.spyOn(api, 'authStatus').mockResolvedValue({ authenticated: true, user });
+    vi.mocked(api.alertsSummary).mockReturnValue(new Promise(() => undefined));
+    renderShell();
+    await waitFor(() => expect(screen.queryByRole('status', { name: 'Loading' })).toBeNull(), { timeout: 5_000 });
+    expect(api.alertsSummary).toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'Projects screen' })).toBeTruthy();
   });
 });
 

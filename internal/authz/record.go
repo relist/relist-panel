@@ -38,11 +38,12 @@ func (a *Authorizer) target(ctx context.Context, pattern string, scope Scope, pa
 // hostTables are the host-wide things whose `/api/<kind>/{id}` routes an
 // event names by the thing's name.
 var hostTables = map[string]string{
-	"ssh-keys":     "ssh_keys",
-	"certificates": "certificates",
-	"auth-groups":  "auth_groups",
-	"builders":     "builders",
-	"databases":    "databases",
+	"ssh-keys":              "ssh_keys",
+	"certificates":          "certificates",
+	"auth-groups":           "auth_groups",
+	"builders":              "builders",
+	"databases":             "databases",
+	"notification-channels": "notification_channels",
 }
 
 // hostTarget names the SSH key, Certificate or Builder an `/api/<kind>/{id}`

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -162,11 +163,14 @@ func TestFailRunningMarksOnlyRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	queued := enqueue(t, s, b, t0)
-	n, err := s.FailRunning(ctx, "panel restarted", t0.Add(time.Minute))
-	if err != nil || n != 1 {
-		t.Fatalf("FailRunning = %d, %v", n, err)
+	failed, err := s.FailRunning(ctx, "panel restarted", t0.Add(time.Minute))
+	if err != nil || len(failed) != 1 {
+		t.Fatalf("FailRunning = %+v, %v", failed, err)
 	}
 	r, _ := s.Get(ctx, a, running.Number)
+	if !reflect.DeepEqual(failed[0], r) {
+		t.Fatalf("FailRunning answers %+v, the row is %+v", failed[0], r)
+	}
 	if r.Status != StatusFailed || r.Reason != "panel restarted" || r.FailedStep != "fetch" || r.FinishedAt == nil {
 		t.Fatalf("running row = %+v", r)
 	}

@@ -83,7 +83,9 @@ func (s *Service) tickOne(ctx context.Context, sc Schedule, now time.Time) {
 	defer s.wg.Done()
 	defer s.endJob(sc.DatabaseID)
 	ctx = context.WithoutCancel(ctx)
-	s.containRows(ctx, sc.DatabaseID, "scheduled backup", func() { s.runTick(ctx, sc, now) })
+	if err := s.containRows(ctx, sc.DatabaseID, "scheduled backup", func() { s.runTick(ctx, sc, now) }); err != nil {
+		s.reportSchedule(ctx, ScheduleFailure{DatabaseID: sc.DatabaseID, Cause: CausePanicked, Err: err.Error()})
+	}
 }
 
 // runTick is tickOne's work, with the job slot held.
@@ -104,6 +106,9 @@ func (s *Service) runTick(ctx context.Context, sc Schedule, now time.Time) {
 		if err := s.d.Store.SetScheduleRun(ctx, sc.DatabaseID, now, skippedNotRunning); err != nil {
 			log.Printf("databases: record backup schedule: %v", err)
 		}
+		if d.Desired == DesiredRunning {
+			s.reportSchedule(ctx, ScheduleFailure{DatabaseID: d.ID, Cause: CauseSkipped})
+		}
 		return
 	}
 	s.runScheduled(ctx, sc)
@@ -112,21 +117,27 @@ func (s *Service) runTick(ctx context.Context, sc Schedule, now time.Time) {
 // runScheduled makes one scheduled Backup per database and rotates. It runs
 // inside the job slot, synchronously. last_run_at is set before anything
 // runs, so a panel that stops mid-run does not repeat it; last_error ends as
-// "" or the first failure.
+// "" or the first failure. A failed run is reported last, so a panic before
+// that is tickOne's to report.
 func (s *Service) runScheduled(ctx context.Context, sc Schedule) {
 	now := s.d.Now()
 	if err := s.d.Store.SetScheduleRun(ctx, sc.DatabaseID, now, ""); err != nil {
 		log.Printf("databases: record backup schedule: %v", err)
 		return
 	}
-	firstErr, made := s.scheduledBackups(ctx, sc)
+	f := ScheduleFailure{DatabaseID: sc.DatabaseID}
+	made := s.scheduledBackups(ctx, sc, &f)
 	if sc.DestinationID != nil {
 		// Copy first, so a fresh copy exists before old files go.
 		if d, err := s.d.Store.Get(ctx, sc.DatabaseID); err == nil {
 			for _, b := range made {
-				if u := s.upload(ctx, d, b, *sc.DestinationID); u.Status == UploadFailed && firstErr == "" {
-					firstErr = s.uploadFailure(ctx, u)
+				if u := s.upload(ctx, d, b, *sc.DestinationID); u.Status == UploadFailed {
+					f.Copies++
+					f.fail(s.uploadFailure(ctx, u))
 				}
+			}
+			if f.Copies > 0 {
+				f.Destination = s.destinationName(ctx, *sc.DestinationID)
 			}
 		}
 	}
@@ -136,27 +147,31 @@ func (s *Service) runScheduled(ctx context.Context, sc Schedule) {
 	if err := s.rotateRemote(ctx, sc.DatabaseID, sc); err != nil {
 		log.Printf("databases: rotate remote backups of database %d: %v", sc.DatabaseID, err)
 	}
-	if firstErr != "" {
-		if err := s.d.Store.SetScheduleRun(ctx, sc.DatabaseID, now, firstErr); err != nil {
+	if f.Err != "" {
+		if err := s.d.Store.SetScheduleRun(ctx, sc.DatabaseID, now, f.Err); err != nil {
 			log.Printf("databases: record backup schedule: %v", err)
 		}
+		s.reportSchedule(ctx, f)
 	}
 }
 
-// scheduledBackups dumps what sc selects. It returns the first failure, ""
-// if every Backup succeeded, and the Backups that succeeded.
-func (s *Service) scheduledBackups(ctx context.Context, sc Schedule) (string, []Backup) {
+// scheduledBackups dumps what sc selects and returns the Backups that
+// succeeded. The others are counted in f, with the first failure.
+func (s *Service) scheduledBackups(ctx context.Context, sc Schedule, f *ScheduleFailure) []Backup {
 	d, err := s.d.Store.Get(ctx, sc.DatabaseID)
 	if err != nil {
-		return err.Error(), nil
+		f.fail(err.Error())
+		return nil
 	}
 	dp, err := DumperFor(d.Engine)
 	if err != nil {
-		return err.Error(), nil
+		f.fail(err.Error())
+		return nil
 	}
 	have, err := s.listLogical(ctx, d, dp)
 	if err != nil {
-		return err.Error(), nil
+		f.fail(err.Error())
+		return nil
 	}
 	names := have
 	var gone []string
@@ -173,30 +188,28 @@ func (s *Service) scheduledBackups(ctx context.Context, sc Schedule) (string, []
 		}
 	}
 	if len(names) == 0 && len(gone) == 0 {
-		return ErrNothingToBackUp.Error(), nil
+		f.fail(ErrNothingToBackUp.Error())
+		return nil
 	}
-	var firstErr string
+	f.Total = len(names) + len(gone)
 	var made []Backup
-	fail := func(msg string) {
-		if firstErr == "" {
-			firstErr = msg
-		}
-	}
 	for _, n := range gone { // a selected database that no longer exists
 		msg := ErrUnknownLogical{Names: []string{n}}.Error()
 		if b, err := s.d.Store.InsertBackup(ctx, Backup{DatabaseID: d.ID, Trigger: TriggerScheduled, LogicalName: n}); err == nil {
 			_ = s.d.Store.FinishBackup(ctx, b.ID, Backup{Status: JobFailed, Error: msg})
 		}
-		fail(msg)
+		f.Failed++
+		f.fail(msg)
 	}
 	for _, n := range names {
 		if b := s.backupNow(ctx, d, dp, n, TriggerScheduled, nil); b.Status != JobSucceeded {
-			fail(n + ": " + b.Error)
+			f.Failed++
+			f.fail(n + ": " + b.Error)
 		} else {
 			made = append(made, b)
 		}
 	}
-	return firstErr, made
+	return made
 }
 
 // rotateAll applies local Rotation for every enabled schedule whose Database

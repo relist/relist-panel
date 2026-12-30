@@ -29,6 +29,9 @@ import type {
   SourceTestResult,
   SshKey,
   BackupRequest,
+  AlertKind,
+  AlertsPage,
+  AlertsSummary,
   BackupDestination,
   BackupDestinationInput,
   Database,
@@ -114,6 +117,8 @@ import type {
   BuilderInput,
   BuildersResponse,
   ComposeBuilderChoice,
+  NotificationChannel,
+  NotificationChannelInput,
 } from './types';
 import type { MetricWindow } from './types';
 import type { MigrationStatus } from './migration';
@@ -756,6 +761,26 @@ export const api = {
   /** Reveals the encryption passphrase; every call is audited. */
   revealDestinationPassphrase: (id: number) =>
     request<{ passphrase: string }>(`/api/backup-destinations/${id}/passphrase`),
+  /** Newest first, with the messages about each; `before` is the id the last page ended at. */
+  listAlerts: ({ before, limit, state = 'all' }: { before?: number; limit?: number; state?: 'all' | 'open' } = {}) => {
+    const query = new URLSearchParams({ state });
+    if (before !== undefined) query.set('before', String(before));
+    if (limit !== undefined) query.set('limit', String(limit));
+    return request<AlertsPage>(`/api/alerts?${query.toString()}`);
+  },
+  alertsSummary: () => request<AlertsSummary>('/api/alerts/summary'),
+  listNotificationChannels: () => request<NotificationChannel[]>('/api/notification-channels'),
+  createNotificationChannel: (input: NotificationChannelInput) =>
+    request<NotificationChannel>('/api/notification-channels', jsonInit('POST', input)),
+  updateNotificationChannel: (id: number, input: NotificationChannelInput) =>
+    request<NotificationChannel>(`/api/notification-channels/${id}`, jsonInit('PUT', input)),
+  deleteNotificationChannel: (id: number) => request<void>(`/api/notification-channels/${id}`, { method: 'DELETE' }),
+  /** Sends a test message now. One that does not arrive is an answer too, in `lastTestError`. */
+  testNotificationChannel: (id: number) =>
+    request<NotificationChannel>(`/api/notification-channels/${id}/test`, { method: 'POST' }),
+  /** Turns one kind of Alert on or off for a channel. */
+  setNotificationKind: (id: number, kind: AlertKind, on: boolean) =>
+    request<NotificationChannel>(`/api/notification-channels/${id}/kinds`, jsonInit('PUT', { kind, on })),
   listDatabaseRestores: (id: number) => request<DatabaseRestore[]>(`/api/databases/${id}/restores`),
   /** Gives a Database whose volume is gone a new one, and restores the picked Backups into it. */
   recreateDatabase: (id: number, confirm: string, backupIds: number[]) =>

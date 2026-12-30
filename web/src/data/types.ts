@@ -1602,3 +1602,84 @@ export interface DatabaseUser {
   /** One level for every logical database. */
   access: Record<string, DatabaseAccess>;
 }
+
+/** What an Alert is about, in the order the panel shows the kinds. */
+export type AlertKind =
+  | 'deployment_failed'
+  | 'backup_failed'
+  | 'critical_vulnerability'
+  | 'panel_update'
+  | 'service_down'
+  | 'database_down'
+  | 'disk_high'
+  | 'certificate_expiring';
+
+/** Where Alerts are sent. Its secrets never come back: of a webhook's URL there is only the host. */
+export interface NotificationChannel {
+  id: number;
+  name: string;
+  type: 'telegram' | 'discord' | 'webhook';
+  kinds: AlertKind[];
+  telegram: { chatId: string; topicId: string } | null;
+  host: string;
+  /** A webhook's requests carry a signature. */
+  signed: boolean;
+  lastTestAt: string | null;
+  lastTestOk: boolean;
+  lastTestError: string;
+  /** The last finished Notification, null before the first. */
+  lastDelivery: { at: string; error: string; ok: boolean } | null;
+}
+
+/**
+ * Add or edit a Notification channel. An empty secret on edit (the bot token,
+ * the URL, the signing secret) keeps the stored one. The type cannot change on
+ * edit, and the kinds are changed one at a time.
+ */
+export type NotificationChannelInput = { name: string } & (
+  | { type: 'telegram'; telegram: { botToken: string; chatId: string; topicId: string } }
+  | { type: 'discord'; discord: { url: string } }
+  | { type: 'webhook'; webhook: { signed: boolean; signingSecret: string; url: string } }
+);
+
+/** One message about an Alert to one Notification channel. */
+export interface AlertNotification {
+  channelId: number;
+  channelName: string;
+  change: 'opened' | 'stage' | 'ended';
+  status: 'pending' | 'sent' | 'failed';
+  error: string;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+/** Something that went wrong. A lasting one is open until `closedAt`; the others only happened. */
+export interface PanelAlert {
+  id: number;
+  kind: AlertKind;
+  lasting: boolean;
+  stage: string;
+  title: string;
+  place: string;
+  text: string;
+  /** The error's own words. They are shown here and never sent. */
+  detail: string;
+  /** The page of this panel that helps. */
+  path: string;
+  since: string;
+  openedAt: string;
+  closedAt: string | null;
+  closeReason: '' | 'ended' | 'stopped' | 'deleted' | 'migrated';
+  notifications: AlertNotification[];
+}
+
+export interface AlertsPage {
+  items: PanelAlert[];
+  more: boolean;
+}
+
+export interface AlertsSummary {
+  open: number;
+  /** The channels whose last message did not arrive. */
+  failing: { error: string; id: number; name: string }[];
+}
