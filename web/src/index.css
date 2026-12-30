@@ -33,6 +33,20 @@ body {
   min-height: 100vh;
 }
 
+/* The trail keeps to its one line in the 56px bar: on a phone its end is cut instead of wrapping onto the page. */
+.rp-crumbs {
+  min-width: 0;
+  overflow: hidden;
+  /* Room for the links' focus ring. */
+  margin: -4px;
+  padding: 4px;
+}
+
+.rp-crumbs ol {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
 .rp-sider-scroll {
   overflow-y: auto;
 }

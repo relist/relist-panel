@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ComposeVolumes } from '../data/types';
-import { activeComposeTab, composeDeployIdentity, internalHostnamePattern, composeLinkIsStale, deploySteps, filterLogLines, freshDeployView, hasUnsavedChanges, logServiceOptions } from './compose-view';
+import { activeComposeTab, composeDeployIdentity, internalHostnamePattern, composeLinkIsStale, deployLabel, deploySteps, filterLogLines, freshDeployView, hasUnsavedChanges, logServiceOptions } from './compose-view';
 
 describe('composeDeployIdentity', () => {
   it('uses the API identity including the configured absolute directory for new Composes', () => {
@@ -68,6 +68,22 @@ describe('deploySteps', () => {
 
   it('deploys the saved file when only an admin may save it', () => {
     expect(deploySteps(true, false)).toEqual(['deploy']);
+  });
+});
+
+describe('deployLabel', () => {
+  const label = (dirty: boolean, hasSource: boolean, policy: 'approve' | 'deploy' | 'waiting' = 'deploy') => deployLabel({ dirty, hasSource, policy });
+
+  it('names every step a Deploy takes', () => {
+    expect(label(false, false)).toBe('Deploy');
+    expect(label(true, false)).toBe('Save & Deploy');
+    expect(label(false, true)).toBe('Build & Deploy');
+    expect(label(true, true)).toBe('Save, Build & Deploy');
+  });
+
+  it('puts the Compose policy first', () => {
+    expect(label(false, true, 'approve')).toBe('Approve & Deploy');
+    expect(label(false, true, 'waiting')).toBe('Waiting for approval');
   });
 });
 

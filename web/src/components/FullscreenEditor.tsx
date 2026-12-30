@@ -6,7 +6,6 @@ import {
   EyeOutlined,
   FileTextOutlined,
   SaveOutlined,
-  UndoOutlined,
 } from '@ant-design/icons';
 import { Alert, App, Button, Flex, Input, Modal, Tag, Tooltip, Typography, theme } from 'antd';
 import { useMemo, useRef, useState } from 'react';
@@ -15,6 +14,7 @@ import type { editor as MonacoEditorApi } from 'monaco-editor';
 import { useNavigate } from 'react-router';
 import { CODE_FONT_STACK, LAYOUT } from '../app/theme';
 import { paths } from '../app/paths';
+import { DiscardButton } from './compose/DiscardButton';
 import { ComposeStatusTag, EmptyState } from './primitives';
 import { YamlEditor } from './YamlEditor';
 import { isSecret, maskedValue, railVariables, type RailVariable } from './variables-view';
@@ -275,15 +275,11 @@ export function FullscreenEditor({
 
         <Flex align="center" gap={8} style={{ flex: 'none' }}>
           {dirty && (
-            <Text type="warning" style={{ fontSize: 12 }}>
-              Modified
-            </Text>
+            <Tag color="processing" variant="filled">
+              Unsaved changes
+            </Tag>
           )}
-          <Tooltip title="Discard local edits and reload the saved file">
-            <Button disabled={!dirty} icon={<UndoOutlined />} onClick={onDiscard}>
-              Discard
-            </Button>
-          </Tooltip>
+          <DiscardButton disabled={!dirty} onDiscard={onDiscard} />
           <Button disabled={!dirty || readOnly} icon={<SaveOutlined />} loading={saving} onClick={onSave} type="primary">
             Save
           </Button>
