@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  railVariables,
+  alsoSetIn,
   duplicateKeys,
   invalidKeys,
   isSecret,
   isSecretKey,
   isValidKey,
   maskedValue,
-  overrideHint,
-  overriddenVariable,
+  mergedVariables,
   parseDotEnv,
   pasteSecretFlags,
+  railVariables,
   replacePlan,
   visibleVariables,
 } from './variables-view';
@@ -176,36 +176,44 @@ describe('pasteSecretFlags', () => {
   });
 });
 
-describe('overrideHint', () => {
-  const environmentVariables = [
-    { key: 'LOG_LEVEL', secret: false, value: 'info' },
-    { key: 'API_TOKEN', secret: true, value: 'hunter2' },
-  ];
-
-  it('names the Environment on the tag and shows a plain value in the detail', () => {
-    expect(overrideHint('LOG_LEVEL', 'production', environmentVariables)).toEqual({
-      detail: 'production: info',
-      label: 'overrides production',
-    });
+describe('mergedVariables', () => {
+  it("puts this Compose's own keys first, each group by key, and gives a key set in both one row", () => {
+    const own = [{ key: 'SESSION_SECRET' }, { key: 'LOG_LEVEL' }];
+    const environment = [{ key: 'STRIPE_KEY' }, { key: 'LOG_LEVEL' }, { key: 'DATABASE_URL' }];
+    expect(mergedVariables(own, environment)).toEqual([
+      { environment: { key: 'LOG_LEVEL' }, key: 'LOG_LEVEL', own: { key: 'LOG_LEVEL' } },
+      { environment: undefined, key: 'SESSION_SECRET', own: { key: 'SESSION_SECRET' } },
+      { environment: { key: 'DATABASE_URL' }, key: 'DATABASE_URL' },
+      { environment: { key: 'STRIPE_KEY' }, key: 'STRIPE_KEY' },
+    ]);
   });
 
-  it('masks a secret Environment Variable, whatever its length', () => {
-    const hint = overrideHint('API_TOKEN', 'production', environmentVariables);
-    expect(hint?.detail).toBe('production: ••••');
-    expect(JSON.stringify(hint)).not.toContain('hunter2');
-  });
-
-  it('is null when no Environment Variable has the key, and follows it coming and going', () => {
-    expect(overrideHint('DEBUG', 'production', environmentVariables)).toBeNull();
-    expect(overrideHint('LOG_LEVEL', 'production', [])).toBeNull();
-    expect(overrideHint('log_level', 'production', environmentVariables)).toBeNull();
+  it('matches keys exactly, as a .env does', () => {
+    expect(mergedVariables([{ key: 'log_level' }], [{ key: 'LOG_LEVEL' }])).toHaveLength(2);
   });
 });
 
-describe('overriddenVariable', () => {
-  it('finds the Environment Variable with the same key', () => {
-    expect(overriddenVariable('A', [{ key: 'B' }, { key: 'A' }])).toEqual({ key: 'A' });
-    expect(overriddenVariable('C', [{ key: 'B' }])).toBeUndefined();
+describe('alsoSetIn', () => {
+  const row = (own: boolean, environment: boolean, value = 'info') => ({
+    environment: { secret: environment, value },
+    key: 'LOG_LEVEL',
+    own: { secret: own },
+  });
+
+  it('names the value of the Environment when neither side is secret', () => {
+    expect(alsoSetIn(row(false, false), 'production')).toBe('production has info');
+    expect(alsoSetIn(row(false, false, ''), 'production')).toBe('production has an empty value');
+    expect(alsoSetIn(row(false, false, 'x'.repeat(60)), 'production')).toBe(`production has ${'x'.repeat(40)}…`);
+  });
+
+  it('never names it when either side is secret', () => {
+    expect(alsoSetIn(row(true, false), 'production')).toBe('also set in production');
+    expect(alsoSetIn(row(false, true), 'production')).toBe('also set in production');
+  });
+
+  it('is null when only one of them has the key', () => {
+    expect(alsoSetIn({ key: 'A', own: { secret: false } }, 'production')).toBeNull();
+    expect(alsoSetIn({ environment: { secret: false, value: '1' }, key: 'A' }, 'production')).toBeNull();
   });
 });
 

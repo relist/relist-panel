@@ -102,6 +102,18 @@ describe('yamlServices, only the built ones', () => {
   });
 });
 
+describe('yamlServices', () => {
+  it('names Services that a merge key brings in, as a deploy does', () => {
+    const yaml = 'x-more: &more\n  worker:\n    build: .\nservices:\n  <<: *more\n  web:\n    image: nginx\n';
+    expect(yamlServices(yaml).sort()).toEqual(['web', 'worker']);
+    expect(yamlServices(yaml, true)).toEqual(['worker']);
+  });
+
+  it('is empty without a services map', () => {
+    for (const yaml of ['', 'include:\n  - db.yml\n', 'services:\n', 'services:\n  - web\n']) expect(yamlServices(yaml)).toEqual([]);
+  });
+});
+
 describe('repoName', () => {
   it('reads owner/repo from scp-style and ssh:// URLs', () => {
     expect(repoName('git@github.com:acme/shop.git')).toBe('acme/shop');

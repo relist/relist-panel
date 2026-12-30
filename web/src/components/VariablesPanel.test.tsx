@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { App } from 'antd';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Environment } from '../data/types';
-import { ValueCell, VariablesEditor, VariablesPanel } from './VariablesPanel';
+import { ValueCell, VariablesPanel } from './VariablesPanel';
 
 const panel = vi.hoisted(() => ({
   deleteVariable: vi.fn(),
@@ -99,67 +99,6 @@ describe('VariablesPanel', () => {
     await user.click(screen.getByRole('button', { name: /Paste .env/ }));
     fireEvent.change(screen.getByPlaceholderText(/DATABASE_URL=/), { target: { value: 'TZ=UTC' } });
     expect(screen.getByRole('button', { name: 'No changes' }).hasAttribute('disabled')).toBe(true);
-  });
-});
-
-describe('VariablesEditor, bare', () => {
-  const rows = (count: number) =>
-    Array.from({ length: count }, (_, index) => ({ id: index + 1, key: `KEY_${index + 1}`, secret: index === 0, value: `v${index + 1}` }));
-
-  function renderBare(count: number, onReplace?: () => Promise<void>) {
-    return render(
-      <App>
-        <VariablesEditor
-          addLabel="Add entry"
-          bare
-          deleteNote=""
-          description="a description"
-          emptyDescription="Nothing here yet."
-          emptyTitle="Empty"
-          isDeleting={() => false}
-          loading={false}
-          noun="entries"
-          notice="a notice"
-          onDelete={vi.fn()}
-          onReplace={onReplace}
-          onSave={vi.fn()}
-          saving={false}
-          title="A title"
-          variables={rows(count)}
-        />
-      </App>,
-    );
-  }
-
-  it('renders the table alone: no title, description, notice or secret/plain tags', () => {
-    renderBare(2);
-    expect(screen.queryByText('A title')).toBeNull();
-    expect(screen.queryByText('a description')).toBeNull();
-    expect(screen.queryByText('a notice')).toBeNull();
-    expect(screen.queryByText('plain')).toBeNull();
-    expect(screen.getByText('KEY_1')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Edit KEY_1' })).toBeTruthy();
-  });
-
-  it('puts add and paste as links under the table', () => {
-    renderBare(1, vi.fn());
-    expect(screen.getByRole('button', { name: /Add entry/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Paste .env/ })).toBeTruthy();
-  });
-
-  it('shows one line instead of a table when empty, and no paste link without onReplace', () => {
-    renderBare(0);
-    expect(screen.getByText('Nothing here yet.')).toBeTruthy();
-    expect(screen.queryByRole('table')).toBeNull();
-    expect(screen.queryByRole('button', { name: /Paste/ })).toBeNull();
-  });
-
-  it('offers the key filter only above ten rows', () => {
-    const { unmount } = renderBare(10);
-    expect(screen.queryByPlaceholderText('Filter by key')).toBeNull();
-    unmount();
-    renderBare(11);
-    expect(screen.getByPlaceholderText('Filter by key')).toBeTruthy();
   });
 });
 

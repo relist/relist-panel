@@ -252,34 +252,41 @@ modes and for every role. An ordinary Service fits 1440×900 with no scrolling. 
   Where the form itself is narrower than 600px (a container query, so also beside the navigation at 992px) labels go
   above their controls. Below `sm`, Preview shows as an icon.
 
-**Variables tab** has three small cards, in this order. Each card's explanation sits in an ⓘ tooltip beside
-its title, and none repeats "next deploy": the banner below says it once. The two variable lists are the §4.5
-editor in its **bare** form: the table alone (Key, Value, row actions; no `secret` / `plain` tag, the mask and its
-eye already tell), row actions shown on hover or keyboard focus and always on touch devices, "+ Add" and
-**Paste .env** as links under the table (the §4.5 paste, with its flag rule), and the key filter only above ten rows.
+**Variables tab** has two sheets, each with a 48px head: title, a few words, and its actions at the right. A sheet
+is a card without padding; lines and tables in it are parted by hairlines.
 
-1. **Compose variables**: the Compose's own variables (add, edit, delete, secret flag, reveal, copy, paste). A row
-whose key is also an Environment Variable carries an `overrides <environment>` tag on the same line; its tooltip
-shows the Environment value, masked as `••••` when that Environment Variable is secret.
-2. **Variable Sets**: the Compose's named sets (ADR-0015), one `line` tab per set labelled with its name and entry
-count. **New set** sits in the card header (the empty state's button alone while there are none); a new set's
-tab opens once it is created. Each pane starts with a line naming the Services that bind the set ("Bound to db,
-worker" or "Not bound to any Service yet") with **Rename** (a modal) and **Delete** beside it, then the bare
-editor for its entries. Binding happens only in the next card. A set is created, renamed and deleted here only.
-Deleting a set shows a `Popconfirm` naming the bound Services ("Unbinds it from api, worker. Takes effect on the
-next deploy.") and removes its bindings with it; an unbound set's confirmation reads "Its entries are deleted
-with it."
-3. **Service bindings**: a table with one row per Service in the saved YAML (the list the Domains form uses) and a
-borderless multi-select of this Compose's Variable Sets (ADR-0015); tag order is binding order and a later set
-wins. Bindings for a Service the YAML no longer declares are listed after them with a warning icon and can only be
-removed. Each Service row's icon button (⚡, "Effective env for <service>") opens an **Effective env** modal: the
-Service's winning value per key, its source (Environment, Compose, or a set), the layers it shadows, and the
-YAML's own `environment:` keys as `defined in the YAML` rows, with an `overridden by YAML` tag on a merged row
-whose key the YAML also sets. Values follow the §4.5 masking.
+1. **For every Service · 5 variables**: one table (Key, Value, Set in, actions) of what every Service gets. This
+   Compose's own variables come first, with **Edit** and Delete, then the Environment's, read-only, "Set in" its name.
+   A key set in both has one row, the Compose's: "This Compose (production has info)". When either side is secret
+   the value is never written there: "This Compose (also set in production)". The count is the number of rows.
+   Head: **What a Service gets**, **Paste .env** (the §4.5 paste, compared with the Compose's own variables) and
+   **Add variable**. Footer: how the file uses a value, with a real key from the table, and a link to the Project for
+   the Environment's.
+2. **For some Services only**: the Compose's Variable Sets (ADR-0015). None: one line, "None. Use this when one
+   Service needs a value the others must not see." Each set is a grey strip, "db-credentials goes to [api ×]
+   [worker ×] Add a Service", with **Add variable** and `⋮` (Paste .env, Rename, Delete), above its own table. An ⓘ
+   beside the title says that the file cannot use these values as `${KEY}`.
+   - A Service with two or more sets has a line above the strips: "worker reads shared, then db-credentials. The last
+     one wins. Change order", which opens `SetOrderModal`. A set given to a Service goes last.
+   - The Services come from the saved file, not from the Domains answer, which leaves out those with `network_mode`. A
+     set of a Service that is not in the file shows a chip in warning colour, "old-api (not in the file)", which can
+     only be removed. That includes a Service that only an `include:` brings in: a deploy gives sets to the Services
+     this file declares. A file that is not valid YAML marks none, and **Add a Service** is disabled with the reason.
+   - A chip changes at once and comes back when the save is refused. Saves for one Service run in order.
+   - Deleting a set asks first and names the Services that lose it: "api and worker lose the variables of
+     db-credentials on the next deploy."
+
+Both tables mask as §4.5 does, without its `secret` / `plain` tag (the mask and its eye already tell), and offer the
+key filter only above ten rows. In a narrow window they scroll in their own box, with Edit and Delete always in sight.
+A list that could not be loaded says so in its sheet, with **Try again**; the Compose's own variables stay when only the
+Environment's are missing, without a count. **What a Service gets** lists the Services of the file and opens `EffectiveEnvModal`
+("What web gets"), for every role: the winning value per key, its source (Environment, Compose, or a set), the layers
+it shadows, and the file's own `environment:` keys as `defined in the YAML` rows, with an `overridden by YAML` tag on
+a merged row whose key the file also sets.
 
 The "changes apply on the next deploy" banner, shared with Domains, shows when a Compose Variable, a domain, a
-binding, or an entry of a bound Variable Set changed since the last deploy (a set rename does not count). Every write
-in the Variable Sets and bindings cards reloads the tab, so the banner shows without a page reload.
+binding, or an entry of a bound Variable Set changed since the last deploy (a set rename does not count). No text in
+the sheets repeats it, but a confirmation says what a Delete does then.
 
 **Domains tab**: a table of the Compose's domains (an **On** switch, host + path as a link, `service:port`, an HTTPS
 tag, Edit and Delete) with an **Add domain** button in the header and an `EmptyState` when there are none. Add and Edit
@@ -806,7 +813,9 @@ Reusable pieces live in `web-design/src/components/`; port them into `web/src/` 
 | `ServiceMonitor` | `components/ServiceMonitor.tsx` | The Compose screen's Monitor tab body: service `Select`, window `Segmented`, facts strip, four `MetricChart`s and the deploy marker. History is keyed by (Compose, service). |
 | `ComposeTerminalTab` | `components/ComposeTerminalTab.tsx` | The Compose screen's Terminal tab body: Service/Container Select, Shell and User Segmented, Connect, and the xterm box at LAYOUT.terminalHeight. One session per page; output survives a lost connection. |
 | `DangerModal` | `components/DangerModal.tsx` | Type-the-name confirmation, lists what will be destroyed. |
-| `VariablesPanel` | `components/VariablesPanel.tsx` | Masking, reveal/copy, bulk `.env` paste. |
+| `VariablesPanel` | `components/VariablesPanel.tsx` | The Environment's variables: masking (`ValueCell`), reveal/copy, filter. |
+| `useVariableDialogs` | `components/useVariableDialogs.tsx` | Add, edit and Paste `.env` for any list of variables. The caller places the buttons and renders `dialogs` once. |
+| `SheetHead` / `VariableTable` | `components/compose/` | The head of a sheet, and a variable list inside one (§4.6, Variables tab). |
 | `YamlEditor` | `components/YamlEditor.tsx` | One editor surface; `path` keeps a Monaco model per Compose. Two editors on one `path` share that model — the second must set `keepCurrentModel`. Takes its theme from `ThemeModeContext`: Monaco themes itself, so it cannot read antd tokens off the React tree. |
 | `FullscreenEditor` | `components/FullscreenEditor.tsx` | Full screen Compose editor: page-owned draft, one shared Monaco model, variables rail that inserts `${KEY}` at the cursor. |
 | `CommandPalette` | `components/CommandPalette.tsx` | ⌘K over Projects and Composes. |
@@ -834,7 +843,7 @@ Reusable pieces live in `web-design/src/components/`; port them into `web/src/` 
   says so on its button.
 - Unsaved YAML is never lost to a link: leaving the Compose asks first (§4.6).
 - Destructive actions: `Popconfirm` for cheap deletes (one variable), a plain confirm modal for Stop,
-  which a deploy undoes, and a typed-name modal for anything removing volumes or files. A file delete inside a Volume is a `Popconfirm` naming the
+  which a deploy undoes, and for what a `⋮` menu deletes (a Service, a Variable Set), and a typed-name modal for anything removing volumes or files. A file delete inside a Volume is a `Popconfirm` naming the
   path — permanent, with no trash, because a hidden trash directory inside the Volume would be
   visible to the application using it.
 - **Warn; do not gate.** Writing to a Volume whose Compose is running can corrupt a live database,

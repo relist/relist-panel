@@ -49,7 +49,7 @@ export function EffectiveEnvModal({
         if (request.current === mine) setState({ rows, service: name });
       } catch (reason: unknown) {
         if (request.current === mine) {
-          setState({ error: reason instanceof Error ? reason.message : 'Could not load the effective environment', service: name });
+          setState({ error: reason instanceof Error ? reason.message : 'Could not load the variables', service: name });
         }
       }
     },
@@ -69,12 +69,12 @@ export function EffectiveEnvModal({
       footer={<Button onClick={onClose}>Close</Button>}
       onCancel={onClose}
       open={service !== undefined}
-      title={`Effective env · ${service ?? ''}`}
+      title={`What ${service ?? ''} gets`}
       width={880}
     >
       <Text style={{ display: 'block', marginBottom: 16 }} type="secondary">
-        What this Service's containers see, lowest layer first: Environment, Compose, then each bound set in binding order. A key
-        the YAML sets itself wins over all of them.
+        The variables its containers see. A value of this Compose wins over the Environment's, and a Variable Set wins over both. A
+        key the file sets for the Service itself wins over all of them.
       </Text>
       {!current || (!current.rows && !current.error) ? (
         <Skeleton active paragraph={{ rows: 4 }} title={false} />

@@ -20,19 +20,6 @@ export function RelativeTime({ value }: { value: string }) {
   );
 }
 
-/** A card title whose standing explanation waits in an ⓘ tooltip instead of a paragraph under it. */
-export function InfoTitle({ info, title }: { info: ReactNode; title: ReactNode }) {
-  const { token } = theme.useToken();
-  return (
-    <Flex align="center" gap={6}>
-      {title}
-      <Tooltip title={info}>
-        <InfoCircleOutlined aria-label="About this card" style={{ color: token.colorTextTertiary, fontSize: 13 }} />
-      </Tooltip>
-    </Flex>
-  );
-}
-
 /** The one status vocabulary for a Compose. Tag form — headers, cards, summaries. */
 export function ComposeStatusTag({
   lastDeployedAt,

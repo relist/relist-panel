@@ -260,6 +260,25 @@ describe('Compose variables on a cold deep link', () => {
   });
 });
 
+describe("The Environment's variables on the Variables tab", () => {
+  it('says when they could not be loaded, and reads them again on request', async () => {
+    vi.spyOn(api, 'getSource').mockResolvedValue(null);
+    vi.spyOn(api, 'listVariableSets').mockResolvedValue([]);
+    vi.mocked(api.listComposeVariables).mockResolvedValue([]);
+    vi.mocked(api.listVariables).mockRejectedValue(new Error('offline'));
+    const user = userEvent.setup();
+    renderPage(7, 'variables');
+    expect(await screen.findByText(/^The variables of .* could not be loaded: offline$/)).toBeTruthy();
+    expect(screen.queryByText('0 variables')).toBeNull();
+
+    vi.mocked(api.listVariables).mockResolvedValue([{ environmentId: 2, id: 1, key: 'TZ', secret: false, updatedAt: '', value: 'UTC' }]);
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('TZ')).toBeTruthy();
+    expect(screen.getByText('1 variable')).toBeTruthy();
+    expect(screen.queryByText(/could not be loaded: offline/)).toBeNull();
+  });
+});
+
 describe('Zero-downtime switches', () => {
   // Each read runs `docker compose config` on the host.
   it('reads them once for the Domains tab', async () => {
