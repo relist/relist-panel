@@ -148,6 +148,8 @@ type PanelValue = {
   /** Per-Service rows per Compose, from the Services endpoint. */
   services: Record<number, ComposeService[]>;
   refreshStatus: (composeId: number) => Promise<void>;
+  /** Reads a Compose and its Services again behind the screen: no pending key, and a failure keeps what is there. */
+  pollCompose: (composeId: number) => Promise<void>;
   restartCompose: (composeId: number) => Promise<void>;
   saveCompose: (composeId: number, yamlContent: string) => Promise<void>;
   saveVariable: (environmentId: number, variable: NewVariable, variableId?: number) => Promise<void>;
@@ -168,6 +170,23 @@ type PanelValue = {
 
 const PanelContext = createContext<PanelValue | undefined>(undefined);
 
+/**
+ * A Compose as an answer brings it, over what is there. A file older than the
+ * one there was overtaken by a save and stays out. So does the status when
+ * Docker did not answer, or when a stop or restart answered in the meantime.
+ */
+function mergeRead(current: Compose, answer: Compose, statusOvertaken = false): Compose {
+  const merged = { ...answer };
+  if (Date.parse(answer.updatedAt) < Date.parse(current.updatedAt)) {
+    merged.updatedAt = current.updatedAt;
+    merged.yamlContent = current.yamlContent;
+  }
+  if (statusOvertaken || answer.status.unread) {
+    merged.status = current.status;
+  }
+  return merged;
+}
+
 export function PanelProvider({ children }: { children: ReactNode }) {
   const [auth, setAuth] = useState<AuthState>({ checked: false, authenticated: false });
   const [projects, setProjects] = useState<Project[]>([]);
@@ -179,6 +198,8 @@ export function PanelProvider({ children }: { children: ReactNode }) {
   // them, stable (deps-free) callbacks would close over stale state.
   const projectsRef = useRef<Project[]>([]);
   const checkedAtRef = useRef<Record<number, string>>({});
+  // How many stops and restarts of a Compose have answered.
+  const actedRef = useRef<Record<number, number>>({});
 
   const updateProjects = useCallback((next: Project[]) => {
     projectsRef.current = next;
@@ -556,7 +577,7 @@ export function PanelProvider({ children }: { children: ReactNode }) {
           { projectId: location.project.id, environmentId: location.environment.id, composeId },
           { yamlContent },
         );
-        patchCompose(composeId, () => updated);
+        patchCompose(composeId, (current) => mergeRead(current, updated));
       });
     },
     [patchCompose, track],
@@ -598,6 +619,7 @@ export function PanelProvider({ children }: { children: ReactNode }) {
         const path = { projectId: location.project.id, environmentId: location.environment.id, composeId };
         const updated = key === 'stop' ? await api.stopCompose(path) : await api.restartCompose(path);
         patchCompose(composeId, () => updated);
+        actedRef.current[composeId] = (actedRef.current[composeId] ?? 0) + 1;
         // The API returns no read timestamp; the rail's "checked N minutes ago"
         // is stamped client-side, as the prototype does (GUIDELINES §11). The
         // deploy time needs no stamp: `updated` carries the API's
@@ -633,16 +655,50 @@ export function PanelProvider({ children }: { children: ReactNode }) {
         if (!location) {
           throw new Error('Compose not found');
         }
+        const actedBefore = actedRef.current[composeId];
         const fresh = await api.getCompose({
           projectId: location.project.id,
           environmentId: location.environment.id,
           composeId,
         });
-        patchCompose(composeId, () => fresh);
-        stampChecked(composeId);
+        const overtaken = actedRef.current[composeId] !== actedBefore;
+        patchCompose(composeId, (current) => mergeRead(current, fresh, overtaken));
+        if (!overtaken && !fresh.status.unread) {
+          stampChecked(composeId);
+        }
       });
     },
     [patchCompose, stampChecked, track],
+  );
+
+  const pollCompose = useCallback(
+    async (composeId: number) => {
+      const location = findComposeLocation(projectsRef.current, composeId);
+      if (!location) {
+        return;
+      }
+      const path = { projectId: location.project.id, environmentId: location.environment.id, composeId };
+      const checkedBefore = checkedAtRef.current[composeId];
+      const [fresh, facts] = await Promise.all([
+        api.getCompose(path).catch(() => undefined),
+        api.listServices(path).catch(() => undefined),
+      ]);
+      // A stop, a restart or a refresh answered meanwhile, and knows better.
+      if (checkedAtRef.current[composeId] !== checkedBefore) {
+        return;
+      }
+      if (facts) {
+        const rows = facts.map(serviceFromFacts);
+        setServices((current) => ({ ...current, [composeId]: rows }));
+      }
+      if (fresh) {
+        patchCompose(composeId, (current) => mergeRead(current, fresh));
+        if (!fresh.status.unread) {
+          stampChecked(composeId);
+        }
+      }
+    },
+    [patchCompose, stampChecked],
   );
 
   const loadLogs = useCallback(
@@ -1190,6 +1246,7 @@ export function PanelProvider({ children }: { children: ReactNode }) {
       listVolumeEntries,
       projects,
       readVolumeFile,
+      pollCompose,
       refreshStatus,
       replaceVariables,
       restartCompose,
@@ -1255,6 +1312,7 @@ export function PanelProvider({ children }: { children: ReactNode }) {
       pending,
       projects,
       readVolumeFile,
+      pollCompose,
       refreshStatus,
       services,
       replaceVariables,

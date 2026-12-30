@@ -2,13 +2,12 @@ import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 import type { ITheme } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
-import { Alert, Button, Card, Flex, Modal, Segmented, Select, Skeleton, Typography, theme } from 'antd';
+import { Alert, Button, Card, Flex, Segmented, Select, Skeleton, Typography, theme } from 'antd';
 import type { GlobalToken } from 'antd';
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { useBeforeUnload, useBlocker, useNavigate } from 'react-router';
-import type { BlockerFunction } from 'react-router';
+import { useNavigate } from 'react-router';
 
-import { paths, resolvePath } from '../app/paths';
+import { paths } from '../app/paths';
 import { LAYOUT, ThemeModeContext } from '../app/theme';
 import { api } from '../data/api';
 import type { ComposePath } from '../data/api';
@@ -24,7 +23,8 @@ const { Text } = Typography;
  * one interactive shell into a running Container of a chosen Service. The
  * protocol half — the `ws://` URL, the `ready | exit | error` frames and the
  * session state machine — lives React-free in `data/terminal-session.ts`; this
- * file owns xterm, the socket, the toolbars and the leave guard.
+ * file owns xterm, the socket and the toolbars, and tells the page which
+ * container a session is in, so leaving can be asked about.
  *
  * The tab mounts lazily on its first visit and stays mounted while the Compose
  * page is open (`Tabs` has no `destroyOnHidden`), so switching Editor ↔ Terminal
@@ -103,6 +103,7 @@ export function ComposeTerminalTab({
   compose,
   location,
   onOpenEditor,
+  onSessionChange,
 }: {
   /** The Terminal tab is the one on screen; a hidden pane measures zero width. */
   active: boolean;
@@ -111,6 +112,8 @@ export function ComposeTerminalTab({
   location: ComposePath;
   /** Sends the operator to the Editor tab, where deploying lives. */
   onOpenEditor: () => void;
+  /** The container of the open session, or `undefined` once there is none: the page asks before leaving one. */
+  onSessionChange: (container: string | undefined) => void;
 }) {
   const navigate = useNavigate();
   const mode = useContext(ThemeModeContext);
@@ -415,29 +418,12 @@ export function ComposeTerminalTab({
 
   // ---- Leave guard -----------------------------------------------------------
 
-  const shouldBlock = useCallback<BlockerFunction>(
-    ({ currentLocation, nextLocation }) => {
-      if (sessionRef.current.kind !== 'open') {
-        return false;
-      }
-      const next = resolvePath(nextLocation.pathname);
-      if (!next) {
-        return true;
-      }
-      const current = resolvePath(currentLocation.pathname);
-      return next.pattern !== current?.pattern || next.params.composeId !== String(location.composeId);
-    },
-    [location.composeId],
-  );
-  const blocker = useBlocker(shouldBlock);
-  const confirmUnload = useCallback((event: BeforeUnloadEvent) => {
-    if (sessionRef.current.kind !== 'open') {
-      return;
-    }
-    event.preventDefault();
-    event.returnValue = '';
-  }, []);
-  useBeforeUnload(confirmUnload);
+  // The page asks before leaving, for this session and its own edits at once.
+  const openContainer = session.kind === 'open' ? session.ready.container : undefined;
+  useEffect(() => {
+    onSessionChange(openContainer);
+    return () => onSessionChange(undefined);
+  }, [onSessionChange, openContainer]);
 
   // ---- Render ----------------------------------------------------------------
 
@@ -633,18 +619,6 @@ export function ComposeTerminalTab({
           </div>
         </>
       )}
-
-      <Modal
-        okText="Leave"
-        onCancel={() => blocker.reset?.()}
-        onOk={() => blocker.proceed?.()}
-        open={blocker.state === 'blocked'}
-        title="Leave this Compose?"
-      >
-        <Text>
-          Leaving closes the terminal session in <Text code>{confirmContainer}</Text>.
-        </Text>
-      </Modal>
     </>
   );
 }

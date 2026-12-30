@@ -72,13 +72,13 @@ import {
   CodeValue,
   ComposeStatusTag,
   EmptyState,
-  HealthBadge,
   PageHeader,
   RelativeTime,
-  ServiceStateTag,
+  ServiceViewTag,
 } from '../components/primitives';
 import { RemovalPlanList } from '../components/RemovalPlanList';
 import { ServiceMonitor } from '../components/ServiceMonitor';
+import { StopComposeModal } from '../components/StopComposeModal';
 import { SourceCard } from '../components/SourceCard';
 import { SourceModal } from '../components/SourceModal';
 import { YamlEditor } from '../components/YamlEditor';
@@ -89,11 +89,16 @@ import { yamlServices } from '../data/source-view';
 import { deploymentButtonLabel, isActive } from '../data/deployments-view';
 import { usePanel } from '../data/store';
 import type { BuildTarget, ComposeVariable, DetectedDockerfile, ComposeVolumes, DeploymentRequest, OrphanVolume, VulnSummary, ZeroDowntimeService } from '../data/types';
-import { composeState, findComposeLocation } from '../data/types';
+import { composeTag, needsAttention, serviceViews } from '../data/service-state';
+import type { ServiceView } from '../data/service-state';
+import { findComposeLocation } from '../data/types';
 import { effectiveVariableCount } from '../components/variables-view';
 import { activeComposeTab, composeDeployIdentity, internalHostnamePattern, composeLinkIsStale, deploySteps, filterLogLines, freshDeployView, hasUnsavedChanges, logServiceOptions } from './compose-view';
+import { useComposeDraft } from './useComposeDraft';
 import { useComposeSource } from './useComposeSource';
 import { useDeploymentHistory } from './useDeploymentHistory';
+import { useLeaveGuard } from './useLeaveGuard';
+import { useStatusPoll } from './useStatusPoll';
 import { VulnBadges } from '../components/VulnBadges';
 import { VulnReportButton } from '../components/VulnReportButton';
 import { useCan, useIsAdmin, useIsApprover } from '../data/useCan';
@@ -141,6 +146,7 @@ export function ComposePage() {
     loadVolumes,
     loadZeroDowntime,
     projects,
+    pollCompose,
     refreshStatus,
     restartCompose,
     saveCompose,
@@ -169,7 +175,7 @@ export function ComposePage() {
     api.getComposePolicy(policyLocation!),
   );
 
-  const [draft, setDraft] = useState(compose?.yamlContent ?? '');
+  const { changedElsewhere, discard, draft, setDraft, willSave } = useComposeDraft(compose);
   // A non-admin never sees Simple: the file is read-only for them.
   const yamlTargetRef = useRef<OpenYamlAt | undefined>(undefined);
   const [editorMode, setEditorModeState] = useState<EditorMode>(() => (canEditFile ? readEditorMode() : 'yaml'));
@@ -199,6 +205,7 @@ export function ComposePage() {
   const { data: vulnSummary } = useVulnSummary({ composeId }, isAdmin);
   const [logLines, setLogLines] = useState(200);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [stopOpen, setStopOpen] = useState(false);
   const [freshOpen, setFreshOpen] = useState(false);
   // True from the first confirm until the whole save-then-deploy sequence ends:
   // the save step runs under its own pending key, so `isPending('deploy:…')`
@@ -273,10 +280,6 @@ export function ComposePage() {
   const orphansForCompose = orphans?.composeId === composeId ? orphans : undefined;
 
   useEffect(() => {
-    setDraft(compose?.yamlContent ?? '');
-  }, [compose?.id, compose?.yamlContent]);
-
-  useEffect(() => {
     setLogsText(undefined);
     setLogServices([]);
   }, [composeId]);
@@ -285,6 +288,7 @@ export function ComposePage() {
   useEffect(() => {
     setFullscreenOpen(false);
     setFreshOpen(false);
+    setStopOpen(false);
   }, [composeId]);
 
   // The Environment card and the full screen editor's rail read the
@@ -414,10 +418,17 @@ export function ComposePage() {
   }, []);
 
   const dirty = compose ? hasUnsavedChanges(draft, compose.yamlContent) : false;
+  // The container the Terminal tab has a session in.
+  const [terminalIn, setTerminalIn] = useState<string>();
+  const { dialog: leaveDialog, leaveFreely } = useLeaveGuard(composeId, { edits: dirty, terminal: terminalIn });
 
   // Per-Service rows come from the Services endpoint (the container
   // collector's cache) — the same rows the Monitor tab's picker reads.
   const services = servicesByCompose[composeId] ?? [];
+  // Their state comes with the Compose, which also knows the ones that stopped.
+  const statusTag = useMemo(() => (compose ? composeTag(compose) : undefined), [compose]);
+  const views = useMemo(() => (compose ? serviceViews(compose) : []), [compose]);
+  const troubled = views.filter(needsAttention);
 
   const fetchServices = useCallback(() => {
     loadServices(composeId).catch((reason: unknown) => {
@@ -450,12 +461,14 @@ export function ComposePage() {
   // The rows follow the containers: load once the deep link has resolved its
   // Compose (the tree ships later than this page on a cold URL — the same gate
   // the variables load uses), and again whenever the host may have changed.
+  // After that a quiet read keeps the state true for as long as the page is open.
   const knownComposeId = compose?.id;
   useEffect(() => {
     if (knownComposeId !== undefined) {
       fetchServices();
     }
   }, [fetchServices, knownComposeId]);
+  useStatusPoll(knownComposeId, pollCompose);
 
   // The Volumes tab cannot ask for its own data — whether the tab exists at
   // all depends on the answer — so the page loads it once per Compose, behind
@@ -530,7 +543,19 @@ export function ComposePage() {
     );
   }
 
-  const state = composeState(compose.status, compose.lastDeployedAt);
+  const changedNotice = changedElsewhere && (
+    <Alert
+      action={
+        <Button onClick={discard} size="small">
+          Load the new version
+        </Button>
+      }
+      title="This file was changed by someone else. Saving replaces their version."
+      showIcon
+      type="warning"
+    />
+  );
+
   const deployIdentity = composeDeployIdentity(compose);
   const checked = checkedAt[compose.id];
 
@@ -585,6 +610,7 @@ export function ComposePage() {
   };
 
   const save = async () => {
+    willSave(draft);
     try {
       await saveCompose(compose.id, draft);
       message.success('Saved docker-compose.yml');
@@ -626,6 +652,7 @@ export function ComposePage() {
     try {
       for (const step of deploySteps(dirty, canEditFile)) {
         if (step === 'save') {
+          willSave(draft);
           await saveCompose(compose.id, draft);
         } else {
           const base: DeploymentRequest = fresh
@@ -712,6 +739,7 @@ export function ComposePage() {
   const removeCompose = async () => {
     try {
       await deleteCompose(compose.id);
+      leaveFreely();
       setDeleteOpen(false);
       message.success(`Deleted ${compose.name}`);
       navigate(paths.environment(project.id, environment.id));
@@ -772,7 +800,7 @@ export function ComposePage() {
       icon: <StopOutlined />,
       key: 'stop',
       label: <RoleHint allowed={canOperate} level="operator">Stop containers</RoleHint>,
-      onClick: () => void lifecycle('stop'),
+      onClick: () => setStopOpen(true),
     },
     { type: 'divider' },
     {
@@ -858,7 +886,7 @@ export function ComposePage() {
         }
         tags={
           <>
-            <ComposeStatusTag lastDeployedAt={compose.lastDeployedAt} status={compose.status} />
+            <ComposeStatusTag lastDeployedAt={compose.lastDeployedAt} status={compose.status} tag={statusTag} />
             <VulnBadges badge={summaryBadge(vulnSummary)} to={vulnLink({ composeId: compose.id })} />
             {vulnSummary?.enabled && <VulnReportButton load={loadVulnReport} size="small" />}
             {dirty && (
@@ -884,6 +912,8 @@ export function ComposePage() {
       <div style={{ marginBottom: policy.data && policy.data.violations.length > 0 ? LAYOUT.gutterSmall : 0 }}>
         <ComposePolicyAlert approver={isApprover} onApprove={approveCompose} policy={policy.data} />
       </div>
+
+      {changedNotice && <div style={{ marginBottom: LAYOUT.gutterSmall }}>{changedNotice}</div>}
 
       {sourceState === 'failed' && (
         <Alert
@@ -953,7 +983,7 @@ export function ComposePage() {
                               aria-label="Discard"
                               disabled={!dirty}
                               icon={<UndoOutlined />}
-                              onClick={() => setDraft(compose.yamlContent)}
+                              onClick={discard}
                               size="small"
                             >
                               {screens.sm && 'Discard'}
@@ -991,7 +1021,7 @@ export function ComposePage() {
                       <Alert
                         action={
                           <Space>
-                            <Button onClick={() => setDraft(compose.yamlContent)} size="small">
+                            <Button onClick={discard} size="small">
                               Discard
                             </Button>
                             <Button
@@ -1076,7 +1106,7 @@ export function ComposePage() {
                       variant="outlined"
                     >
                       <Flex align="center" gap={8} justify="space-between" style={{ marginBottom: 12 }}>
-                        <ComposeStatusTag lastDeployedAt={compose.lastDeployedAt} status={compose.status} />
+                        <ComposeStatusTag lastDeployedAt={compose.lastDeployedAt} status={compose.status} tag={statusTag} />
                         <Text type="secondary" style={{ fontSize: 12 }}>
                           {checked ? (
                             <>
@@ -1088,32 +1118,35 @@ export function ComposePage() {
                         </Text>
                       </Flex>
 
-                      {services.length > 0 ? (
+                      {compose.status.total > 0 ? (
                         <Flex gap={10} vertical>
-                          {services.map((service) => (
-                            <div key={service.name}>
-                              <Flex align="center" gap={6} justify="space-between">
-                                <Flex align="center" gap={6}>
+                          {views.map((view) => {
+                            // Image and ports are the collector's, which reads running containers only.
+                            const facts = services.find((service) => service.name === view.name);
+                            return (
+                              <div key={view.name}>
+                                <Flex align="center" gap={6} justify="space-between">
                                   <Text strong style={{ fontFamily: CODE_FONT_STACK, fontSize: 12 }}>
-                                    {service.name}
+                                    {view.name}
                                   </Text>
-                                  <HealthBadge health={service.health} />
+                                  <ServiceViewTag view={view} />
                                 </Flex>
-                                <ServiceStateTag service={service} />
-                              </Flex>
-                              <ServiceVulnBadges name={service.name} summary={vulnSummary} />
-                              <Text ellipsis style={{ display: 'block', fontFamily: CODE_FONT_STACK, fontSize: 11 }} type="secondary">
-                                {service.image}
-                              </Text>
-                              {service.ports.length > 0 && (
-                                <Text style={{ fontFamily: CODE_FONT_STACK, fontSize: 11 }} type="secondary">
-                                  {service.ports.join(', ')}
-                                </Text>
-                              )}
-                            </div>
-                          ))}
+                                <ServiceVulnBadges name={view.name} summary={vulnSummary} />
+                                {facts && (
+                                  <Text ellipsis style={{ display: 'block', fontFamily: CODE_FONT_STACK, fontSize: 11 }} type="secondary">
+                                    {facts.image}
+                                  </Text>
+                                )}
+                                {facts && facts.ports.length > 0 && (
+                                  <Text style={{ fontFamily: CODE_FONT_STACK, fontSize: 11 }} type="secondary">
+                                    {facts.ports.join(', ')}
+                                  </Text>
+                                )}
+                              </div>
+                            );
+                          })}
                         </Flex>
-                      ) : compose.status.total === 0 ? (
+                      ) : (
                         <Empty
                           description={<Text type="secondary">No containers on the host for this Compose.</Text>}
                           image={Empty.PRESENTED_IMAGE_SIMPLE}
@@ -1132,20 +1165,27 @@ export function ComposePage() {
                             </Button>
                           </RoleHint>
                         </Empty>
-                      ) : (
-                        <Text type="secondary" style={{ fontSize: 12 }}>
-                          The collector has not read these containers yet — rows appear at its next sweep, every 30
-                          seconds. The counts above are what it reads today.
-                        </Text>
                       )}
 
-                      {state === 'partial' && (
+                      {troubled.length > 0 && (
                         <Alert
-                          description="Open the Logs tab and filter to the service that exited."
-                          title="Some containers are not running"
+                          action={
+                            <Button
+                              onClick={() => {
+                                setLogServices(troubled.map((view) => view.name));
+                                navigate(paths.compose(project.id, environment.id, compose.id, 'logs'));
+                              }}
+                              size="small"
+                            >
+                              Open logs
+                            </Button>
+                          }
+                          title={troubled.map((view) => (
+                            <div key={view.name}>{troubleText(view)}</div>
+                          ))}
                           showIcon
                           style={{ marginTop: 12 }}
-                          type="warning"
+                          type={troubled.some((view) => view.badge === 'error') ? 'error' : 'warning'}
                         />
                       )}
                     </Card>
@@ -1294,7 +1334,7 @@ export function ComposePage() {
                 maxTagCount="responsive"
                 mode="multiple"
                 onChange={setLogServices}
-                options={services.map((service) => ({ label: service.name, value: service.name }))}
+                options={logServiceOptions(logsText, views.map((view) => view.name)).map((name) => ({ label: name, value: name }))}
                 placeholder="All services"
                 style={{ minWidth: 240 }}
                 value={logServices}
@@ -1400,6 +1440,7 @@ export function ComposePage() {
                   projectId: project.id,
                 }}
                 onOpenEditor={() => navigate(paths.compose(project.id, environment.id, compose.id))}
+                onSessionChange={setTerminalIn}
               />
             ),
             disabled: !canEdit,
@@ -1491,14 +1532,26 @@ export function ComposePage() {
         dirty={dirty}
         draft={draft}
         environment={environment}
+        notice={changedNotice}
         onChange={setDraft}
         onClose={() => setFullscreenOpen(false)}
-        onDiscard={() => setDraft(compose.yamlContent)}
+        onDiscard={discard}
         onSave={() => void save()}
         open={fullscreenOpen}
         project={project}
         readOnly={!canEditFile}
         saving={isPending(`save-compose:${compose.id}`)}
+        tag={statusTag}
+      />
+
+      {leaveDialog}
+
+      <StopComposeModal
+        compose={stopOpen ? compose : undefined}
+        loading={isPending(`stop:${compose.id}`)}
+        onCancel={() => setStopOpen(false)}
+        // Closed either way: a failure shows in the page's own Alert.
+        onConfirm={() => void lifecycle('stop').finally(() => setStopOpen(false))}
       />
 
       <ZeroDowntimeRefusalModal
@@ -1585,6 +1638,13 @@ export function ComposePage() {
       />
     </>
   );
+}
+
+/** What the Status card says about a Service that needs attention. */
+function troubleText({ exitCode, key, name }: ServiceView): string {
+  if (key === 'unhealthy') return `${name}: its health check is failing`;
+  if (key === 'restarting') return `${name} keeps restarting`;
+  return exitCode === 0 ? `${name} has stopped` : `${name} has stopped with exit code ${exitCode}`;
 }
 
 /** A Service's own counts in the rail, from the Compose's summary. */

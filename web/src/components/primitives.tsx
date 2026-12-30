@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
 import { COMPOSE_STATE_META, CODE_FONT_STACK, LAYOUT, SERVICE_STATE_META } from '../app/theme';
+import type { ComposeTag, ServiceView } from '../data/service-state';
 import type { ComposeService, ComposeStatus, ServiceHealth } from '../data/types';
 import { composeState } from '../data/types';
 
@@ -36,10 +37,22 @@ export function InfoTitle({ info, title }: { info: ReactNode; title: ReactNode }
 export function ComposeStatusTag({
   lastDeployedAt,
   status,
+  tag,
 }: {
   lastDeployedAt?: string | null;
   status: ComposeStatus;
+  /** What the Services say, where that is more than the counts (`composeTag`). */
+  tag?: ComposeTag;
 }) {
+  if (tag) {
+    return (
+      <Tooltip title={tag.hint}>
+        <Tag color={tag.badge} variant="filled">
+          {tag.label}
+        </Tag>
+      </Tooltip>
+    );
+  }
   const state = composeState(status, lastDeployedAt);
   const meta = COMPOSE_STATE_META[state];
   const count = status.total > 0 ? `${status.running}/${status.total}` : undefined;
@@ -88,6 +101,16 @@ export function ComposeStatusInline({
   );
 }
 
+/** One Service's state as the Compose screen words it (`service-state.ts`). */
+export function ServiceViewTag({ view }: { view: ServiceView }) {
+  return (
+    <Tag color={view.badge === 'default' ? undefined : view.badge} variant="filled">
+      {view.label}
+    </Tag>
+  );
+}
+
+/** One running Container's own state, for the Monitor tab. */
 export function ServiceStateTag({ service }: { service: ComposeService }) {
   const meta = SERVICE_STATE_META[service.state];
   return (

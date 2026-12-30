@@ -35,6 +35,7 @@ import { useNavigate, useParams } from 'react-router';
 import { paths } from '../app/paths';
 import { DangerModal } from '../components/DangerModal';
 import { RoleHint } from '../components/RoleHint';
+import { StopComposeModal } from '../components/StopComposeModal';
 import { ZeroDowntimeRefusalModal } from '../components/ZeroDowntimeRefusalModal';
 import { VariablesPanel } from '../components/VariablesPanel';
 import { YamlEditor } from '../components/YamlEditor';
@@ -90,6 +91,7 @@ export function ProjectPage() {
   const [composeModalOpen, setComposeModalOpen] = useState(false);
   const [composeYAML, setComposeYAML] = useState('');
   const [deletingCompose, setDeletingCompose] = useState<Compose>();
+  const [stoppingCompose, setStoppingCompose] = useState<Compose>();
   // Action failures stay on this screen as an Alert (GUIDELINES §8) — the row
   // action that retries them is right there.
   const [actionError, setActionError] = useState<string>();
@@ -246,7 +248,7 @@ export function ProjectPage() {
         icon: <StopOutlined />,
         key: 'stop',
         label: <RoleHint allowed={canOperate} level="operator">Stop</RoleHint>,
-        onClick: () => void lifecycle(compose, 'stop'),
+        onClick: () => setStoppingCompose(compose),
       },
       { type: 'divider' },
       {
@@ -646,6 +648,16 @@ export function ProjectPage() {
         }
         onClose={() => setZeroDowntimeRefusal(undefined)}
         problems={zeroDowntimeRefusal?.problems}
+      />
+
+      <StopComposeModal
+        compose={stoppingCompose}
+        loading={isPending(`stop:${stoppingCompose?.id ?? 0}`)}
+        onCancel={() => setStoppingCompose(undefined)}
+        onConfirm={() => {
+          // Closed either way: a failure shows in the page's own Alert.
+          if (stoppingCompose) void lifecycle(stoppingCompose, 'stop').finally(() => setStoppingCompose(undefined));
+        }}
       />
 
       <DangerModal

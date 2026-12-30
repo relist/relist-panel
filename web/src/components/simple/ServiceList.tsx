@@ -1,30 +1,17 @@
 import { Badge, Button, Card, ConfigProvider, Flex, Menu, Tag } from 'antd';
-import type { BadgeProps } from 'antd';
 
-import type { ComposeService } from '../../data/types';
-
-function badgeStatus(fact: ComposeService): BadgeProps['status'] {
-  if (fact.state === 'restarting' || fact.health === 'starting') return 'processing';
-  if (fact.state === 'running') return 'success';
-  if (fact.state === 'exited') return 'error';
-  return 'default';
-}
-
-function factsText(fact: ComposeService): string {
-  return fact.health === 'none' ? fact.state : `${fact.state} · ${fact.health}`;
-}
+import type { ServiceView } from '../../data/service-state';
 
 /** The Services of the file, one per line with their state; picks which Card shows. Framed, it is a Card of its own for the page's side column. */
 export function ServiceList({
-  facts,
   framed = false,
   names,
   onAdd,
   onSelect,
   selected,
   toCheck,
+  views,
 }: {
-  facts: ComposeService[];
   framed?: boolean;
   names: string[];
   onAdd(): void;
@@ -32,10 +19,12 @@ export function ServiceList({
   selected: string | undefined;
   /** Notes and field errors per Service. */
   toCheck: Map<string, number>;
+  /** Each Service's state on the host; one without a view shows none. */
+  views: ServiceView[];
 }) {
   const title = `Services · ${names.length}`;
   const rows = names.map((name) => {
-    const fact = facts.find((candidate) => candidate.name === name);
+    const view = views.find((candidate) => candidate.name === name);
     const count = toCheck.get(name) ?? 0;
     return {
       key: name,
@@ -45,9 +34,11 @@ export function ServiceList({
             <span>{name}</span>
             {count > 0 && <Tag color="warning">{`${count} to check`}</Tag>}
           </Flex>
-          <div style={{ fontSize: 12 }}>
-            {fact ? <Badge status={badgeStatus(fact)} text={factsText(fact)} /> : <Badge status="default" text="Not deployed" />}
-          </div>
+          {view && (
+            <div style={{ fontSize: 12 }}>
+              <Badge status={view.badge} text={view.label} />
+            </div>
+          )}
         </div>
       ),
     };

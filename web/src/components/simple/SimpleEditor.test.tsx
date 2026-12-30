@@ -14,7 +14,7 @@ const panel = vi.hoisted(() => ({ loadDomains: vi.fn(), loadEffectiveVariables: 
 vi.mock('../../data/store', () => ({ usePanel: () => panel }));
 vi.mock('../DiffViewer', () => ({ DiffViewer: () => null }));
 
-const compose = { id: 7, name: 'web', yamlContent: '' } as Compose;
+const compose = { id: 7, name: 'web', status: { running: 0, total: 0 }, yamlContent: '' } as Compose;
 
 function renderEditor(draft: string, props: Partial<SimpleEditorProps> = {}) {
   const onOpenYaml = vi.fn();
@@ -48,9 +48,25 @@ describe('SimpleEditor', () => {
     const user = userEvent.setup();
     renderEditor('services:\n  web:\n    image: nginx\n  db:\n    image: postgres\n');
     expect(screen.getByText('Services · 2')).toBeTruthy();
-    expect(screen.getAllByText('Not deployed')).toHaveLength(2);
+    expect(screen.getAllByRole('menuitem').map((row) => row.textContent)).toEqual(['webNot deployed', 'dbNot deployed']);
     await user.click(screen.getByText('db'));
     expect(document.querySelector('.ant-card-head-title')?.textContent).toContain('db');
+  });
+
+  it('says which Service stopped, and does not call it never deployed', () => {
+    const service = (name: string, over: object = {}) => ({ exitCode: 0, health: '', name, running: 1, state: 'running', total: 1, ...over });
+    renderEditor('services:\n  web:\n    image: nginx\n  importer:\n    image: alpine\n  extra:\n    image: alpine\n', {
+      compose: {
+        ...compose,
+        lastDeployedAt: '2026-12-30T00:00:00Z',
+        status: { running: 1, services: [service('web'), service('importer', { exitCode: 1, running: 0, state: 'exited' })], total: 2 },
+      },
+    });
+    const row = (name: RegExp) => screen.getByRole('menuitem', { name }).textContent;
+    expect(row(/^web/)).toContain('Running');
+    expect(row(/^importer/)).toContain('Stopped');
+    // Added in the draft: the host has never seen it.
+    expect(row(/^extra/)).toContain('Not deployed');
   });
 
   it('puts the Services in a card of their own where the page gives them a place', async () => {

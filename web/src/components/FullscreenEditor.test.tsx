@@ -53,6 +53,22 @@ describe('FullscreenEditor subtitle', () => {
   });
 });
 
+describe('FullscreenEditor over the page', () => {
+  it("repeats the page's notice and status, which it covers", () => {
+    render(
+      <MemoryRouter>
+        <FullscreenEditor
+          compose={compose} composeVariables={[]} dirty draft="mine" environment={environment} notice={<p>changed by someone else</p>}
+          onChange={() => {}} onClose={() => {}} onDiscard={() => {}} onSave={() => {}} open project={project} saving={false}
+          tag={{ badge: 'error', hint: '', label: '1/2 · importer stopped' }}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('changed by someone else')).toBeTruthy();
+    expect(screen.getByText('1/2 · importer stopped')).toBeTruthy();
+  });
+});
+
 describe('FullscreenEditor variables rail', () => {
   it('lists a Compose Variable even when the Environment has none', () => {
     renderEditor(false, { composeVariables: [composeVar('APP_BASE_URL', 'https://x')] });
