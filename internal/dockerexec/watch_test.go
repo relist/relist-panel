@@ -31,10 +31,10 @@ func TestWatchedContainers(t *testing.T) {
 		case "/containers/json":
 			fmt.Fprint(w, watchedList)
 		case "/containers/a/json":
-			fmt.Fprint(w, `{"RestartCount":4,"State":{"Status":"exited","ExitCode":137,"OOMKilled":true,"Health":{"Status":"unhealthy"}},
+			fmt.Fprint(w, `{"RestartCount":4,"State":{"Status":"exited","ExitCode":137,"OOMKilled":true,"StartedAt":"2026-11-04T01:02:03.5Z","Health":{"Status":"unhealthy"}},
 				"HostConfig":{"RestartPolicy":{"Name":"unless-stopped"}}}`)
 		case "/containers/d/json":
-			fmt.Fprint(w, `{"State":{"Status":"running"},"HostConfig":{"RestartPolicy":{"Name":"no"}}}`)
+			fmt.Fprint(w, `{"State":{"Status":"running","StartedAt":"0001-01-01T00:00:00Z"},"HostConfig":{"RestartPolicy":{"Name":"no"}}}`)
 		default: // g went away after the list
 			http.Error(w, `{"message":"No such container"}`, http.StatusNotFound)
 		}
@@ -44,7 +44,8 @@ func TestWatchedContainers(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []watch.Container{
-		{ID: "a", Name: "shop-web-1", Project: "relist-c3", Service: "web", State: "exited", Health: "unhealthy", RestartPolicy: "unless-stopped", ExitCode: 137, RestartCount: 4, OOMKilled: true},
+		{ID: "a", Name: "shop-web-1", Project: "relist-c3", Service: "web", State: "exited", Health: "unhealthy", RestartPolicy: "unless-stopped", ExitCode: 137, RestartCount: 4, OOMKilled: true,
+			StartedAt: time.Date(2026, 11, 4, 1, 2, 3, 5e8, time.UTC)},
 		{ID: "d", Name: "relist-db-7", DatabaseID: 7, State: "running", RestartPolicy: "no"},
 		{ID: "g", Name: "shop-api-1", Project: "relist-c3", Service: "api"},
 	}

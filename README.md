@@ -453,7 +453,8 @@ One message each time:
 A message when it starts and one when it is over:
 
 - **Service down:** stopped, restarting or unhealthy for 2 minutes. Stopping,
-  restarting or deploying a Compose from the panel does not count.
+  restarting or deploying a Compose from the panel does not count. One that kept
+  restarting is back once it has been up for 10 minutes.
 - **Database down:** the same, or its container is missing.
 - **Disk almost full:** 80% used or more for 2 minutes, until it is below 75%.
 - **Certificate expiring:** an uploaded Certificate has 30 days left, then 7, then

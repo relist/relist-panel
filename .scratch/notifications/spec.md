@@ -170,16 +170,29 @@ A Container is **down** when any of these holds:
 |---|---|
 | `exited` with a code other than 0 | Stopped with exit code 137 (out of memory) |
 | `exited` with code 0 and restart policy `always` or `unless-stopped` | Stopped outside the panel |
-| `restarting`, or its restart count rose by 3 or more in 10 minutes | Keeps restarting: 5 times in 10 minutes, last exit code 1 |
+| `restarting`, or in a loop (below) | Keeps restarting: 5 times in 10 minutes, last exit code 1 |
 | health `unhealthy` | Its health check is failing |
 | `created` | Created but never started |
 | `dead` | Docker could not remove it |
 
 "(out of memory)" comes from Docker's `OOMKilled`. A Container is **fine** when it
-is running, not `unhealthy`, not `starting`, and has not restarted for 10
-minutes since it was last seen looping; or when it exited with code 0 under
-policy `no` or `on-failure`, which is a finished one-shot. `starting` and
-`paused` are neither: they change nothing.
+is running, not `unhealthy`, not `starting`, and, if it was in a loop, has been up
+for 10 minutes; or when it exited with code 0 under policy `no` or `on-failure`,
+which is a finished one-shot. `starting`, `paused` and a loop that is not yet up
+for 10 minutes are neither: they change nothing.
+
+**A loop.** 3 passes or more within 10 minutes found that the restart count rose,
+the first and the last of them at least 2 minutes apart. Passes count, not
+restarts: when a Database is away for a moment, Docker restarts what needs it five
+times within seconds, then waits longer and longer (100 ms, doubled up to a
+minute), and all is well before anybody could look. Whoever is told "Keeps
+restarting" must not hear "back" while it goes on, so:
+
+- pressing Restart, which sets Docker's count to 0, does not end a loop. A new
+  Container, as a Deployment that repairs it brings, does;
+- what the watcher knows of a loop is in memory, and gone after a panel restart, a
+  lock or a Deployment. A Container it does not know, which Docker has restarted
+  and which is up for less than 10 minutes, counts as in a loop until then.
 
 A Service is down when any of its Containers is down; the text says "1 of 3
 Containers" when there are several. **ADR:** no record of who stopped what is
@@ -480,12 +493,14 @@ message there, and read `chat.id` from
 ## Testing
 
 - **Watcher**, with a fake Engine and clock: each row of the "down" table; a
-  one-shot; a panel Stop; the 2-minute holds both ways; a crash loop caught
-  between `running` readings; a running Deployment; both locks; a Docker read
-  failure; a panel restart with an Alert open; a Database with a stored
-  `last_error` that is up; Databases still being brought up at the start.
+  one-shot; a panel Stop; the 2-minute holds both ways; crash loops of 1 s to 3
+  min and short outages, timed as Docker times its restarts; a loop that goes on
+  across a panel restart, a lock, a failed Deployment and a Restart; a running
+  Deployment; both locks; a Docker read failure; a panel restart with an Alert
+  open; a Database with a stored `last_error` that is up; Databases still being
+  brought up at the start.
 - **Outbox**: joining and splitting at each type's limit; order; the retry times;
-  `429`; a permanent failure, then a repair; a channel deleted with rows waiting;
+  `429`; a permanent failure, then a repair, also with rows waiting; a channel deleted with rows waiting;
   who gets `ended`, also after its tick was removed.
 - **Kinds**: a new channel has all eight; two ticks at once both hold; the last one
   cannot be taken away; an edit of the channel leaves them alone.

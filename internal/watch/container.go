@@ -13,6 +13,8 @@ type Container struct {
 	State, Health, RestartPolicy string
 	ExitCode, RestartCount       int
 	OOMKilled                    bool
+	// StartedAt is when it last started, by Docker or by hand.
+	StartedAt time.Time
 }
 
 // verdict is what one reading says. neither opens nothing and closes nothing.
@@ -26,10 +28,14 @@ const (
 
 func (v verdict) String() string { return [...]string{"neither", "down", "fine"}[v] }
 
-// Docker keeps restarting a Container that keeps failing. This many restarts
-// within loopWindow count as a loop, also when every reading finds it running.
+// Docker keeps restarting a Container that keeps failing. When this many
+// readings within loopWindow found that it had restarted, the first and the
+// last at least holdFor apart, that is a loop, also when each found it running.
+// Readings count and not restarts, because something it needs may be away for a
+// moment: Docker restarts it five times within seconds, then waits longer and
+// longer, and all is well.
 const (
-	loopRestarts = 3
+	loopReadings = 3
 	loopWindow   = 10 * time.Minute
 )
 
@@ -44,14 +50,13 @@ type restarts struct {
 	seen    bool
 	count   int // RestartCount at the last reading
 	rises   []rise
-	last    time.Time // when it last restarted
-	looping bool
-	exit    int // the last exit code seen, 0 = none
+	looping bool // was in a loop, and has not been up for loopWindow since
+	exit    int  // the last exit code seen, 0 = none
 }
 
 // judge says what the reading c, made at now, means.
 func (r *restarts) judge(c Container, now time.Time) (verdict, string) {
-	lately := r.read(c, now)
+	r.read(c, now)
 	switch c.State {
 	case "exited":
 		switch {
@@ -68,11 +73,11 @@ func (r *restarts) judge(c Container, now time.Time) (verdict, string) {
 	case "dead":
 		return down, "Docker could not remove it"
 	case "restarting":
-		return down, r.loopText(lately)
+		return down, r.loopText()
 	case "running":
 		switch {
-		case lately >= loopRestarts:
-			return down, r.loopText(lately)
+		case r.loop():
+			return down, r.loopText()
 		case c.Health == "unhealthy":
 			return down, "Its health check is failing"
 		case c.Health == "starting" || r.looping:
@@ -83,37 +88,41 @@ func (r *restarts) judge(c Container, now time.Time) (verdict, string) {
 	return neither, ""
 }
 
-// read takes in c and answers how often it restarted within loopWindow.
-func (r *restarts) read(c Container, now time.Time) int {
+// read takes in c.
+func (r *restarts) read(c Container, now time.Time) {
 	switch {
-	case !r.seen || c.RestartCount < r.count: // new to the watcher, or started by hand
-		*r = restarts{seen: true}
+	case !r.seen:
+		// The watcher starts, or looked away. A Container that Docker restarted
+		// may have been looping, so an open Alert is not over yet.
+		*r = restarts{seen: true, looping: c.RestartCount > 0}
+	case c.RestartCount < r.count: // started by hand, which repairs nothing
+		*r = restarts{seen: true, looping: r.looping}
 	case c.RestartCount > r.count:
 		r.rises = append(r.rises, rise{now, c.RestartCount - r.count})
-		r.last = now
 	}
 	r.count = c.RestartCount
 	if c.ExitCode != 0 { // 0 while it runs, whatever it stopped with
 		r.exit = c.ExitCode
 	}
-	lately := 0
 	for len(r.rises) > 0 && now.Sub(r.rises[0].at) >= loopWindow {
 		r.rises = r.rises[1:]
 	}
-	for _, rise := range r.rises {
-		lately += rise.by
-	}
-	if c.State == "restarting" {
-		r.last = now
-	}
-	r.looping = (r.looping || lately >= loopRestarts || c.State == "restarting") && now.Sub(r.last) < loopWindow
-	return lately
+	up := c.State == "running" && now.Sub(c.StartedAt) >= loopWindow
+	r.looping = (r.looping || r.loop() || c.State == "restarting") && !up
 }
 
-func (r *restarts) loopText(lately int) string {
-	text := "Keeps restarting"
-	if lately >= loopRestarts {
-		text += fmt.Sprintf(": %d times in 10 minutes", lately)
+func (r *restarts) loop() bool {
+	n := len(r.rises)
+	return n >= loopReadings && r.rises[n-1].at.Sub(r.rises[0].at) >= holdFor
+}
+
+func (r *restarts) loopText() string {
+	text, times := "Keeps restarting", 0
+	for _, rise := range r.rises {
+		times += rise.by
+	}
+	if times >= loopReadings {
+		text += fmt.Sprintf(": %d times in 10 minutes", times)
 	}
 	if r.exit != 0 {
 		text += fmt.Sprintf(", last exit code %d", r.exit)

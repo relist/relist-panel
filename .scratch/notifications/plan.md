@@ -30,7 +30,7 @@ Channels cards is the `Table` board of https://claude.ai/artifact/HjeW3Yjq8oDPbC
   audit detail.
 - Names are cut at 100 characters (runes, never bytes) and their line breaks become spaces.
 - Times in the tables are unix seconds. The API sends RFC 3339 in UTC, or `null`.
-- Timings: pass every 30 s; hold 2 min both ways; crash loop 3 restarts in 10 min; request timeout
+- Timings: pass every 30 s; hold 2 min both ways; crash loop as in the spec; request timeout
   10 s; at least 3 s between two messages of one channel; retries after 30 s, 2 min, 10 min, 30 min,
   1 h; `Retry-After` honoured up to 1 h; errors cut at 300 characters; history kept 30 days.
 - Producers and the watcher run their hooks inside `safely.Do`; a failed record is logged as
@@ -555,10 +555,10 @@ func TestOnAvailable(t *testing.T)                  // after a check that finds 
 | exit 0, policy `no`, `""` or `on-failure` | fine |
 | running, no health check or `healthy` | fine |
 | `starting`, `paused`, `removing` | neither |
-| restart count 4 → 9 inside 10 min, seen `running` every time | down, `Keeps restarting: 5 times in 10 minutes, last exit code 1` |
+| restart count 4 → 9 inside 10 min, risen in 3 passes over 2 min or more, seen `running` every time | down, `Keeps restarting: 5 times in 10 minutes, last exit code 1` |
 | the same Container, running, 9 min after its last restart, fewer than 3 restarts left in the last 10 min | neither |
 | the same, 10 min after its last restart | fine |
-| restart count falls (started by hand) | counting starts over |
+| restart count falls (started by hand) | counting starts over; a loop goes on until it is up for 10 min |
 
 - [ ] **Step 2: Write the failing tests for the passes** (`watch_test.go`), with a fake Docker, a fake
   Recorder and a clock moved 30 s per `Pass`

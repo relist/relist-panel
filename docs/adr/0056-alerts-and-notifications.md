@@ -32,5 +32,6 @@ A channel's bot token, URL and signing secret follow ADR-0040: stored in the pan
 - A disk alert is sent once, when it passes 80%; nothing more is sent if it goes on to fill up.
 - Delivery is at least once: a panel that dies between sending and recording may send the same message twice.
 - The holds are in memory, so a restarted panel waits its 2 minutes again. Open Alerts are in the database and stay open.
+- A Service that kept restarting is "back" only after its Container has been up for 10 minutes and the 2 minutes on top, or 2 minutes after a Deployment gave it a new one. A quicker "back" would come between two crashes.
 - Under a Migration lock nothing is raised, so the old and the new host do not both report; what was held back is reported if the old host is resumed.
 - The webhook body is a contract from its first release: a change that breaks a reader raises its `version`.

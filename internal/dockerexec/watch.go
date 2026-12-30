@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"relist-panel/internal/databases"
 	"relist-panel/internal/watch"
@@ -75,6 +76,7 @@ func (e *Engine) inspectWatched(ctx context.Context, c *watch.Container) error {
 			Status    string
 			ExitCode  int
 			OOMKilled bool
+			StartedAt time.Time
 			Health    *struct{ Status string }
 		}
 		HostConfig struct{ RestartPolicy struct{ Name string } }
@@ -89,6 +91,7 @@ func (e *Engine) inspectWatched(ctx context.Context, c *watch.Container) error {
 	}
 	c.State, c.ExitCode, c.OOMKilled = inspected.State.Status, inspected.State.ExitCode, inspected.State.OOMKilled
 	c.RestartCount, c.RestartPolicy = inspected.RestartCount, inspected.HostConfig.RestartPolicy.Name
+	c.StartedAt = inspected.State.StartedAt
 	if inspected.State.Health != nil {
 		c.Health = inspected.State.Health.Status
 	}
