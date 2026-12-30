@@ -337,7 +337,14 @@ func TestSummaryFailing(t *testing.T) {
 	a.call("POST", fmt.Sprintf("%s/%d/test", channelsPath, ops.ID), nil, 200)
 	want(1, broken)
 	a.client.say(nil)
-	a.call("POST", fmt.Sprintf("%s/%d/test", channelsPath, ops.ID), nil, 200)
+	test := func() { a.call("POST", fmt.Sprintf("%s/%d/test", channelsPath, ops.ID), nil, 200) }
+	test()
+	want(1)
+	// Nobody knows whether new settings work, until a test or a message does.
+	ops.SigningSecret = "new"
+	must(t, a.d.Store.UpdateChannel(ctx, ops, a.now))
+	want(1, broken)
+	test()
 	want(1)
 	a.now = t0.Add(2 * time.Minute)
 	must(t, a.Raise(ctx, failed(3)))

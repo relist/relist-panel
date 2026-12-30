@@ -421,7 +421,9 @@ POST   /api/notification-channels/{id}/test
 ```
 
 `failing` lists the channels whose latest finished Notification failed and that
-have had no successful Send test since.
+have had no successful Send test since. Changed settings or secrets forget the last
+Send test, as on Backup destinations, so such a channel is listed again until a
+test or a message gets through.
 
 The kinds route changes one kind, in one statement on the stored list, so two quick
 ticks or two Admins cannot undo each other. Taking away the last one is a `409`,

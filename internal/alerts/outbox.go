@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"relist-panel/internal/alerts/send"
@@ -42,7 +43,11 @@ func (s *Store) Due(ctx context.Context, now time.Time) ([]Batch, error) {
 	out := []Batch{}
 	for _, id := range ids {
 		b := Batch{}
-		if b.Channel, err = s.Channel(ctx, id); err != nil {
+		b.Channel, err = s.Channel(ctx, id)
+		if errors.Is(err, ErrNotFound) {
+			continue // deleted since
+		}
+		if err != nil {
 			return nil, err
 		}
 		if b.Rows, err = s.waiting(ctx, id); err != nil {

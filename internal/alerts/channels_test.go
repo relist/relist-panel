@@ -115,6 +115,69 @@ func TestSetTest(t *testing.T) {
 	}
 }
 
+// What a test found says nothing about settings nobody tested.
+func TestChangedSettingsForgetTheLastTest(t *testing.T) {
+	for name, change := range map[string]func(c *Channel){
+		"chat":           func(c *Channel) { c.ChatID = "-2" },
+		"topic":          func(c *Channel) { c.TopicID = "7" },
+		"secret":         func(c *Channel) { c.Secret = "https://new.example/x" },
+		"signing secret": func(c *Channel) { c.SigningSecret = "sign" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, s := context.Background(), NewStore(openDB(t))
+			c, other := addChannel(t, s, "Ops"), addChannel(t, s, "Other")
+			must(t, s.SetTest(ctx, c.ID, true, "", t0))
+			must(t, s.SetTest(ctx, other.ID, false, "401 Unauthorized", t0))
+			c.Name = "Team"
+			must(t, s.UpdateChannel(ctx, c, t0))
+			if got, err := s.Channel(ctx, c.ID); err != nil || got.LastTestAt == nil || !got.LastTestOK {
+				t.Fatalf("a new name forgot the test: %+v, %v", got, err)
+			}
+			change(&c)
+			must(t, s.UpdateChannel(ctx, c, t0))
+			if got, err := s.Channel(ctx, c.ID); err != nil || got.LastTestAt != nil || got.LastTestOK || got.LastTestError != "" {
+				t.Errorf("channel = %+v, %v, want it untested", got, err)
+			}
+			if got, err := s.Channel(ctx, other.ID); err != nil || got.LastTestAt == nil || got.LastTestError != "401 Unauthorized" {
+				t.Errorf("the other channel = %+v, %v", got, err)
+			}
+		})
+	}
+}
+
+// After a repair an older Notification is sent again, and ends after newer
+// ones.
+func TestLastDeliveryIsTheOneThatEndedLast(t *testing.T) {
+	ctx, s := context.Background(), NewStore(openDB(t))
+	c := addChannel(t, s, "Ops")
+	svc := New(Deps{Store: s})
+	must(t, svc.Raise(ctx, DiskHigh(90, 1, t0)))
+	must(t, svc.Raise(ctx, failed(1)))
+	must(t, s.MarkFailed(ctx, []int64{2}, "401 Unauthorized", t0))
+	must(t, s.MarkSent(ctx, []int64{1}, t0.Add(time.Minute)))
+	got, err := s.Channel(ctx, c.ID)
+	must(t, err)
+	if d := got.LastDelivery; d == nil || !d.OK || d.Error != "" || !d.At.Equal(t0.Add(time.Minute)) {
+		t.Errorf("last delivery = %+v, want the one a minute later", d)
+	}
+}
+
+// A channel can be deleted after the sender saw that it is due.
+func TestDueLeavesOutAChannelThatIsGone(t *testing.T) {
+	ctx, db := context.Background(), openDB(t)
+	s := NewStore(db)
+	gone, ok := addChannel(t, s, "gone"), addChannel(t, s, "ok")
+	must(t, New(Deps{Store: s}).Raise(ctx, failed(1)))
+	// Without foreign keys its row stays, as it does for the sender in between.
+	_, err := db.Exec(`PRAGMA foreign_keys = OFF`)
+	must(t, err)
+	must(t, s.DeleteChannel(ctx, gone.ID))
+	due, err := s.Due(ctx, time.Now().Add(time.Hour))
+	if err != nil || len(due) != 1 || due[0].Channel.ID != ok.ID || len(due[0].Rows) != 1 {
+		t.Errorf("due = %+v, %v, want the other channel's row", due, err)
+	}
+}
+
 func TestDuplicateNameAndUnknownID(t *testing.T) {
 	ctx, s := context.Background(), NewStore(openDB(t))
 	a, b := addChannel(t, s, "B"), addChannel(t, s, "A")

@@ -32,7 +32,7 @@ type Channel struct {
 	LastTestAt    *time.Time
 	LastTestOK    bool
 	LastTestError string
-	LastDelivery  *Delivery // the newest Notification sent or given up
+	LastDelivery  *Delivery // the Notification that was sent or given up last
 }
 
 // Delivery is how one Notification to a channel ended.
@@ -56,7 +56,7 @@ func (c Channel) configJSON() string {
 const channelQuery = `SELECT c.id, c.name, c.type, c.config, c.secret, c.signing_secret, c.kinds,
 	c.last_test_at, c.last_test_ok, c.last_test_error, n.finished_at, n.status, n.error
 	FROM notification_channels c LEFT JOIN notifications n ON n.id =
-		(SELECT MAX(id) FROM notifications WHERE channel_id = c.id AND status <> 'pending')`
+		(SELECT id FROM notifications WHERE channel_id = c.id AND status <> 'pending' ORDER BY finished_at DESC, id DESC LIMIT 1)`
 
 func scanChannel(row scanner) (Channel, error) {
 	var c Channel
@@ -138,11 +138,16 @@ func (s *Store) CreateChannel(ctx context.Context, c Channel, now time.Time) (Ch
 }
 
 // UpdateChannel stores c's name, settings and secrets. Its type and kinds stay
-// as they are: SetKind changes a kind.
+// as they are: SetKind changes a kind. A channel whose settings or secrets
+// changed forgets its last Test result.
 func (s *Store) UpdateChannel(ctx context.Context, c Channel, now time.Time) error {
+	const same = `(config = :config AND secret = :secret AND signing_secret = :signing)` // as stored before
 	res, err := s.db.ExecContext(ctx, `UPDATE notification_channels
-		SET name = ?, config = ?, secret = ?, signing_secret = ?, updated_at = ? WHERE id = ?`,
-		c.Name, c.configJSON(), c.Secret, c.SigningSecret, now.Unix(), c.ID)
+		SET last_test_at = CASE WHEN `+same+` THEN last_test_at END, last_test_ok = last_test_ok AND `+same+`,
+			last_test_error = CASE WHEN `+same+` THEN last_test_error ELSE '' END,
+			name = :name, config = :config, secret = :secret, signing_secret = :signing, updated_at = :now WHERE id = :id`,
+		sql.Named("name", c.Name), sql.Named("config", c.configJSON()), sql.Named("secret", c.Secret),
+		sql.Named("signing", c.SigningSecret), sql.Named("now", now.Unix()), sql.Named("id", c.ID))
 	if isUnique(err) {
 		return ErrDuplicateName
 	}
