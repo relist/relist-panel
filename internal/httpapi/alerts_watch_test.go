@@ -7,12 +7,14 @@ import (
 	"math"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"relist-panel/internal/alerts"
 	"relist-panel/internal/composes"
 	"relist-panel/internal/database"
+	"relist-panel/internal/databases"
 	"relist-panel/internal/hostmetrics"
 	"relist-panel/internal/watch"
 )
@@ -47,6 +49,24 @@ UPDATE projects SET name = 'Renamed' WHERE id = 1;`)
 	blog.ComposeID, blog.Compose = 4, "Blog"
 	if want := []watch.Compose{{Ref: old, Identity: "my-saas-production-shop"}, {Ref: blog, Identity: "relist-c4"}}; !slices.Equal(got, want) {
 		t.Fatalf("composes = %+v\nwant %+v", got, want)
+	}
+}
+
+// Nothing limits the name of a Backup destination when it is made.
+func TestBackupDestinationNameFitsAMessage(t *testing.T) {
+	db := watchDB(t, ``)
+	svc := alerts.New(alerts.Deps{Store: alerts.NewStore(db)})
+	report := reportSchedule(svc)
+	for _, tc := range []struct{ name, want string }{
+		{"minio", "2 copies to minio failed"},
+		{"off\r\nsite", "2 copies to off site failed"},
+		{strings.Repeat("ก", 101), "2 copies to " + strings.Repeat("ก", 99) + "… failed"},
+	} {
+		report(t.Context(), databases.ScheduleFailure{DatabaseID: 4, Database: "Shop", Total: 2, Copies: 2, Destination: tc.name})
+		var text string
+		if err := db.QueryRow(`SELECT text FROM alerts ORDER BY id DESC LIMIT 1`).Scan(&text); err != nil || text != tc.want {
+			t.Errorf("text = %q, %v, want %q", text, err, tc.want)
+		}
 	}
 }
 

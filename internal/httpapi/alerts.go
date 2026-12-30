@@ -45,6 +45,7 @@ func reportDeployment(d Deps, svc *alerts.Service) func(context.Context, deploym
 // reportSchedule is the Databases' OnScheduleFailed.
 func reportSchedule(svc *alerts.Service) func(context.Context, databases.ScheduleFailure) {
 	return func(ctx context.Context, f databases.ScheduleFailure) {
+		f.Destination = alerts.Name(f.Destination)
 		svc.Report(ctx, alerts.BackupFailed(f.DatabaseID, f.Database, f.Text(), f.Err, time.Now()))
 	}
 }
