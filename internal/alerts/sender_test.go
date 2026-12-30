@@ -316,6 +316,66 @@ func TestPermanentFailureThenRepair(t *testing.T) {
 	})
 }
 
+// A wrong port or a proxy's 502 is tried again, up to an hour later. Once it is
+// repaired nothing has to wait that long, also what came after it.
+func TestGoodTestSendsWhatWaits(t *testing.T) {
+	inBubble(t, func(t *testing.T, s *senderTest) {
+		a := addChannel(t, s.store, "a")
+		addChannel(t, s.store, "b")
+		s.client.say(refuse(&send.Error{Msg: "502 Bad Gateway", Retry: true}))
+		s.raise(t, failed(1))
+		defer run(s.Service)()
+		time.Sleep(43 * time.Minute) // the fifth attempt was at 42:30, the last is an hour later
+		s.raise(t, failed(2))
+		time.Sleep(time.Minute)
+		before := len(s.client.sent())
+		s.client.say(func(_ context.Context, channel string) error {
+			if channel == "b" {
+				return &send.Error{Msg: "502 Bad Gateway", Retry: true}
+			}
+			return nil
+		})
+		c, err := s.Test(t.Context(), a.ID)
+		must(t, err)
+		if !c.LastTestOK {
+			t.Fatalf("channel = %+v", c)
+		}
+		time.Sleep(10 * time.Second)
+		got := s.client.sent()[before:]
+		if len(got) != 2 || !got[0].Message.Test || got[1].Channel != "a" || len(got[1].Titles) != 2 || got[1].At-got[0].At != 3*time.Second {
+			t.Fatalf("messages = %+v, want the test and 3s later both that waited", got)
+		}
+		for _, r := range rowsOf(t, s.db) {
+			if want := map[string]string{"a": "sent", "b": "pending"}[r.Channel]; r.Status != want {
+				t.Errorf("row = %+v, want %s", r, want)
+			}
+		}
+	})
+}
+
+func TestGoodTestStartsTheRetriesOver(t *testing.T) {
+	inBubble(t, func(t *testing.T, s *senderTest) {
+		a := addChannel(t, s.store, "a")
+		s.client.say(refuse(&send.Error{Msg: "502 Bad Gateway", Retry: true}))
+		s.raise(t, failed(1))
+		defer run(s.Service)()
+		time.Sleep(43 * time.Minute) // one attempt is left
+		s.client.say(nil)
+		_, err := s.Test(t.Context(), a.ID)
+		must(t, err)
+		s.client.say(refuse(&send.Error{Msg: "502 Bad Gateway", Retry: true})) // broken again before the 3 seconds are over
+		time.Sleep(10 * time.Second)
+		if got := s.statuses(t); got != "pending" {
+			t.Fatalf("status = %s, want it to be tried again", got)
+		}
+		s.client.say(nil)
+		time.Sleep(30 * time.Second)
+		if got := s.statuses(t); got != "sent" {
+			t.Errorf("status = %s 30 seconds later", got)
+		}
+	})
+}
+
 func TestFailedTestDoesNotRequeue(t *testing.T) {
 	inBubble(t, func(t *testing.T, s *senderTest) {
 		a := addChannel(t, s.store, "a")

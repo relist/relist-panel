@@ -370,7 +370,9 @@ one transaction; a sender goroutine works the rows and is woken by the write.
   description, scrubbed and cut at 300 characters.
 - **After a repair.** A successful **Send test** queues again the channel's failed
   rows whose Alert is still open, so a wrong token that was fixed does not hide a
-  Service that is still down. Failed rows of anything over stay failed.
+  Service that is still down. Failed rows of anything over stay failed. What still
+  waits for its next try is due at once, with every retry before it: that wait can
+  be an hour, and everything newer stands behind it.
 - **Locks.** During a Panel update lock the watcher and the sender write nothing,
   because the database is being backed up. During a Migration lock the watcher
   stops and the sender finishes what is queued.

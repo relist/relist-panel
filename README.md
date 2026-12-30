@@ -466,7 +466,8 @@ set.
 
 A **webhook** gets a `POST` with this JSON. Any `2xx` answer counts as received;
 a network error, `429` or `5xx` is tried again 5 times over about 1 hour 45
-minutes. Redirects are not followed.
+minutes. After a repair press **Test**: what still waits is sent at once. Redirects
+are not followed.
 
 ```json
 {

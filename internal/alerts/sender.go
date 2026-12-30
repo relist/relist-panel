@@ -243,8 +243,9 @@ func (s *Service) WaitIdle(ctx context.Context) error {
 }
 
 // Test sends a test message to a channel once, stores what came of it and
-// answers the channel. A good one queues again what the channel missed of the
-// Alerts still open. It finishes also when the caller goes away.
+// answers the channel. A good one sends at once what waits for the channel, and
+// again what it missed of the Alerts still open. It finishes also when the
+// caller goes away.
 func (s *Service) Test(ctx context.Context, id int64) (Channel, error) {
 	ctx = context.WithoutCancel(ctx)
 	s.working.Add(1)
@@ -263,7 +264,7 @@ func (s *Service) Test(ctx context.Context, id int64) (Channel, error) {
 		return Channel{}, err
 	}
 	if failure == nil {
-		if n, err := s.d.Store.RequeueFailed(ctx, id, now); err != nil {
+		if n, err := s.d.Store.Requeue(ctx, id, now); err != nil {
 			return Channel{}, err
 		} else if n > 0 {
 			s.wakeSender()

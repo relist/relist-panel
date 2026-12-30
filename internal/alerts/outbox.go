@@ -133,12 +133,14 @@ func (s *Store) Retry(ctx context.Context, ids []int64, at time.Time, msg string
 	return err
 }
 
-// RequeueFailed makes a channel's failed rows wait again when their Alert is
-// still open, and answers how many.
-func (s *Store) RequeueFailed(ctx context.Context, channelID int64, now time.Time) (int, error) {
+// Requeue makes a repaired channel's rows due now, with every retry before
+// them, and answers how many: those that wait, however long they still had to,
+// and the failed ones whose Alert is still open.
+func (s *Store) Requeue(ctx context.Context, channelID int64, now time.Time) (int, error) {
 	res, err := s.db.ExecContext(ctx, `UPDATE notifications
 		SET status = 'pending', attempts = 0, error = '', next_attempt_at = ?, finished_at = NULL
-		WHERE channel_id = ? AND status = 'failed' AND alert_id IN (SELECT id FROM alerts WHERE lasting = 1 AND closed_at IS NULL)`,
+		WHERE channel_id = ? AND (status = 'pending' OR
+			(status = 'failed' AND alert_id IN (SELECT id FROM alerts WHERE lasting = 1 AND closed_at IS NULL)))`,
 		now.Unix(), channelID)
 	if err != nil {
 		return 0, err
