@@ -72,9 +72,9 @@ test('edit a Compose in Simple mode, save, deploy, preview, and see it in YAML',
   await expect(dialog).toBeHidden();
   await expect(page.getByText('Services · 3')).toBeVisible();
 
-  // Save from the dirty banner.
-  await page.locator('.ant-alert').getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('You have unsaved changes')).toBeHidden();
+  // Save from the header. The icon is part of the button's name.
+  await page.getByRole('button', { name: 'save Save', exact: true }).click();
+  await expect(page.getByText('Unsaved changes')).toBeHidden();
 
   const saved = await panel.json<{ yamlContent: string }>('GET', composePath);
   const yaml = saved.yamlContent;
