@@ -109,6 +109,16 @@ describe('AlertsTable', () => {
     expect(await screen.findByText('401 Unauthorized')).toBeTruthy();
   });
 
+  it('does not say who stopped a Service that is gone', async () => {
+    // The panel sees only that no Container is left: a Stop, a `docker rm` and a
+    // Service taken out of the file look the same.
+    vi.mocked(api.listAlerts).mockResolvedValue({ items: [{ ...wasDown, closeReason: 'stopped' }], more: false });
+    const user = userEvent.setup();
+    show();
+    await user.hover(await screen.findByText('12 minutes'));
+    expect(await screen.findByText(/^Stopped or removed, /)).toBeTruthy();
+  });
+
   it('expands a row to its detail, and has no expander without one', async () => {
     const user = userEvent.setup();
     show();

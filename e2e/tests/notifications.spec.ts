@@ -154,3 +154,19 @@ test('a Service that dies is told on a webhook and the bell, and a panel Stop is
     docker('rm', '-f', receiver);
   }
 });
+
+test('the number on the bell stays clear of the next button', async ({ page }) => {
+  await signIn(page);
+  for (const open of [1, 10, 250]) {
+    await page.route('**/api/alerts/summary', (route) => route.fulfill({ json: { failing: [], open } }));
+    await page.reload();
+    const bell = page.getByRole('button', { name: `Notifications, ${open} open` });
+    const number = page.locator('.ant-badge', { has: bell }).locator('.ant-badge-count');
+    const next = page.getByRole('banner').getByRole('button', { name: 'Refresh statuses' });
+    // Polled: the number grows into its place.
+    await expect
+      .poll(async () => (await next.boundingBox())!.x - (await number.boundingBox())!.x - (await number.boundingBox())!.width)
+      .toBeGreaterThanOrEqual(4);
+    await page.unroute('**/api/alerts/summary');
+  }
+});

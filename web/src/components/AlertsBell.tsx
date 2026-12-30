@@ -103,6 +103,8 @@ export function AlertsBell() {
   const { data } = useAlertsSummary(true);
   const [open, setOpen] = useState(false);
   const count = data?.open ?? 0;
+  // The number grows to both sides; this keeps it clear of the next button.
+  const digits = String(Math.min(count, 100)).length; // 100 and more is "99+"
   return (
     <Popover
       content={<Latest failing={data?.failing ?? []} onOpen={() => setOpen(false)} />}
@@ -115,7 +117,7 @@ export function AlertsBell() {
       styles={{ root: { paddingInline: LAYOUT.gutter } }}
       trigger="click"
     >
-      <Badge count={count} offset={[-6, 6]} size="small" title={null}>
+      <Badge count={count} offset={[-1 - 5 * digits, 6]} size="small" title={null}>
         <Button
           aria-expanded={open}
           aria-label={count > 0 ? `Notifications, ${count} open` : 'Notifications'}

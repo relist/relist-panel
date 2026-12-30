@@ -24,7 +24,7 @@ const CLOSE_REASON: Record<PanelAlert['closeReason'], string> = {
   deleted: 'Deleted from the panel',
   ended: 'Over',
   migrated: 'Left on the old server',
-  stopped: 'Stopped from the panel',
+  stopped: 'Stopped or removed',
 };
 
 const NOWRAP = { style: { whiteSpace: 'nowrap' } } as const;
