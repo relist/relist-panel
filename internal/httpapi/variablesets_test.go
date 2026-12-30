@@ -853,6 +853,14 @@ func TestEffectiveVariablesMatchWhatTheDeployWrites(t *testing.T) {
 	}
 }
 
+func TestEffectiveVariablesAnswerAnEmptyListForAServiceWithNone(t *testing.T) {
+	f := newSetsFixture(t, "services:\n  api:\n    image: nginx\n")
+	status, raw := f.call(t, http.MethodGet, composePath(f.projectID, f.environmentID, f.composeID)+"/services/api/effective-variables", nil)
+	if status != http.StatusOK || strings.TrimSpace(string(raw)) != "[]" {
+		t.Errorf("effective variables = %d %s, want 200 []", status, raw)
+	}
+}
+
 func TestVariableSetsAPIDoesNotLogValues(t *testing.T) {
 	f := newSetsFixture(t, setsYAML)
 	var captured bytes.Buffer

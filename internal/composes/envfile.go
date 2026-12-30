@@ -84,7 +84,8 @@ type mergedVariables struct {
 // then sets in the order given. Both variable inputs are expected in ID order.
 // It is pure so nothing else re-derives precedence.
 func mergeVariables(environment, compose []environmentVariable, sets []boundSet) mergedVariables {
-	var merged mergedVariables
+	// Empty, not nil: the effective-variables API answers a list, never null.
+	merged := mergedVariables{Effective: []effectiveVariable{}}
 	position := make(map[string]int, len(environment)+len(compose))
 	put := func(variable environmentVariable, source variableSource) {
 		index, seen := position[variable.Key]
