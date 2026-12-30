@@ -40,8 +40,8 @@ func TestEngineProjectContainers(t *testing.T) {
 		}
 		filters = req.URL.Query().Get("filters")
 		_, _ = w.Write([]byte(`[
-			{"Id":"a","Names":["/p-web-1"],"State":"running","Labels":{"com.docker.compose.service":"web","com.docker.compose.project":"p"}},
-			{"Id":"b","Names":["/p-old-1"],"State":"exited","Labels":{"com.docker.compose.service":"old","com.docker.compose.project":"p"}}
+			{"Id":"a","Names":["/p-web-1"],"State":"running","Status":"Up 2 minutes (unhealthy)","Labels":{"com.docker.compose.service":"web","com.docker.compose.project":"p"}},
+			{"Id":"b","Names":["/p-old-1"],"State":"exited","Status":"Exited (137) 3 hours ago","Labels":{"com.docker.compose.service":"old","com.docker.compose.project":"p"}}
 		]`))
 	}))
 	got, err := dockerexec.NewEngine(socket).ProjectContainers(context.Background(), "p")
@@ -49,8 +49,8 @@ func TestEngineProjectContainers(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []composes.EngineContainer{
-		{ID: "a", Name: "p-web-1", Service: "web", Project: "p", Running: true},
-		{ID: "b", Name: "p-old-1", Service: "old", Project: "p", Running: false},
+		{ID: "a", Name: "p-web-1", Service: "web", Project: "p", Running: true, State: "running", Health: "unhealthy"},
+		{ID: "b", Name: "p-old-1", Service: "old", Project: "p", State: "exited", ExitCode: 137},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("containers = %+v, want %+v", got, want)
@@ -85,9 +85,9 @@ func TestComposeContainers(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []composes.EngineContainer{
-		{ID: "a", Name: "relist-c1-web-1", Service: "web", Project: "relist-c1", Running: true},
-		{ID: "b", Name: "relist-c19-web-1", Service: "web", Project: "relist-c19", Running: false},
-		{ID: "c", Name: "relist-c19-db-1", Service: "db", Project: "relist-c19", Running: true},
+		{ID: "a", Name: "relist-c1-web-1", Service: "web", Project: "relist-c1", Running: true, State: "running"},
+		{ID: "b", Name: "relist-c19-web-1", Service: "web", Project: "relist-c19", State: "exited"},
+		{ID: "c", Name: "relist-c19-db-1", Service: "db", Project: "relist-c19", Running: true, State: "running"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("containers = %+v, want %+v", got, want)
@@ -97,6 +97,22 @@ func TestComposeContainers(t *testing.T) {
 	}
 	if want := `{"label":["com.docker.compose.project","com.docker.compose.oneoff=False"]}`; filters != want {
 		t.Fatalf("filters = %s, want %s", filters, want)
+	}
+}
+
+func TestParseExitCode(t *testing.T) {
+	for status, want := range map[string]int{
+		"Exited (0) 5 minutes ago":      0,
+		"Exited (137) 3 hours ago":      137,
+		"Restarting (1) 5 seconds ago":  1,
+		"Up 2 minutes (healthy)":        0,
+		"Up 2 minutes (health: 1 of 3)": 0,
+		"Created":                       0,
+		"":                              0,
+	} {
+		if got := dockerexec.ParseExitCode(status); got != want {
+			t.Errorf("ParseExitCode(%q) = %d, want %d", status, got, want)
+		}
 	}
 }
 

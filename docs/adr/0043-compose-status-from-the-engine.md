@@ -9,7 +9,7 @@ Loading the panel killed the panel container. The web store loads the whole Proj
 - The snapshot is shared: list requests that arrive while it is being read wait for the same call, and its result is reused for 2 s. It is a mutex and a done channel, with no new dependency. The shared call runs on a context that outlives the request that started it (`context.WithoutCancel`, 10 s timeout), and each waiting caller still returns when its own context ends. An error is never kept, so the next request tries again. There is no background loop: nothing runs while nobody is looking.
 - A deploy, stop, restart, scale or removal drops the snapshot, so the list shows the outcome at once, not up to 2 s later.
 - A single Compose (`GET` one Compose, the answer to a stop or restart, the terminal's Service names, the migration's running check) always reads fresh with `ProjectContainers`. Like the list, it counts every non-one-off Container of the project (see the orphan result below).
-- An Engine error, or no Engine, is a zero status: the request still answers 200. A Compose with no deployed file on disk is a zero status without any Docker call.
+- An Engine error, or no Engine, is a zero status marked `unread`: the request still answers 200, and a screen that already shows a status keeps it. A Compose with no deployed file on disk is a zero status without any Docker call.
 
 ## Considered options
 

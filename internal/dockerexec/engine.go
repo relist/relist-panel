@@ -8,9 +8,12 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"relist-panel/internal/composes"
+	"relist-panel/internal/hostmetrics"
 )
 
 // Engine is the real composes.ContainerEngine: the Engine API over the Docker
@@ -47,6 +50,7 @@ func (e *Engine) listCompose(ctx context.Context, projectLabel string) ([]compos
 		ID     string            `json:"Id"`
 		Names  []string          `json:"Names"`
 		State  string            `json:"State"`
+		Status string            `json:"Status"`
 		Labels map[string]string `json:"Labels"`
 	}
 	path := "/containers/json?all=1&filters=" + url.QueryEscape(string(filters))
@@ -56,10 +60,13 @@ func (e *Engine) listCompose(ctx context.Context, projectLabel string) ([]compos
 	containers := make([]composes.EngineContainer, 0, len(listed))
 	for _, c := range listed {
 		container := composes.EngineContainer{
-			ID:      c.ID,
-			Service: c.Labels["com.docker.compose.service"],
-			Project: c.Labels["com.docker.compose.project"],
-			Running: c.State == "running",
+			ID:       c.ID,
+			Service:  c.Labels["com.docker.compose.service"],
+			Project:  c.Labels["com.docker.compose.project"],
+			Running:  c.State == "running",
+			State:    c.State,
+			Health:   hostmetrics.ParseHealth(c.Status),
+			ExitCode: parseExitCode(c.Status),
 		}
 		if len(c.Names) > 0 {
 			container.Name = strings.TrimPrefix(c.Names[0], "/")
@@ -67,6 +74,20 @@ func (e *Engine) listCompose(ctx context.Context, projectLabel string) ([]compos
 		containers = append(containers, container)
 	}
 	return containers, nil
+}
+
+var exitCodeNote = regexp.MustCompile(`^(?:Exited|Restarting) \((\d+)\)`)
+
+// parseExitCode reads the code in a listing's status text, "Exited (137) 3
+// hours ago", so no container is inspected for it. A text without one reads as
+// 0.
+func parseExitCode(status string) int {
+	note := exitCodeNote.FindStringSubmatch(status)
+	if note == nil {
+		return 0
+	}
+	code, _ := strconv.Atoi(note[1])
+	return code
 }
 
 func (e *Engine) Inspect(ctx context.Context, id string) (composes.EngineState, error) {

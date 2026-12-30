@@ -50,13 +50,29 @@ type RunRequest struct {
 
 // ComposeStatus summarizes a Compose's live container state. Services are the
 // Compose's Service names as the Engine lists them, sorted; a Service whose Containers have all stopped is still
-// named. They are not on the wire — the Compose page renders running/total —
-// but they ride the status for the terminal listing, which needs the set of
-// Services without owning a runner or a lookup of its own.
+// named. They are not on the wire, but they ride the status for the terminal
+// listing, which needs the set of Services without owning a runner or a lookup
+// of its own. The wire's services are ByService, in the same order.
 type ComposeStatus struct {
-	Running  int      `json:"running"`
-	Total    int      `json:"total"`
-	Services []string `json:"-"`
+	Running   int             `json:"running"`
+	Total     int             `json:"total"`
+	Services  []string        `json:"-"`
+	ByService []ServiceStatus `json:"services,omitempty"`
+	// Unread is a zero status that says nothing about the host: the Engine did
+	// not answer. A screen that already shows a status keeps it.
+	Unread bool `json:"unread,omitempty"`
+}
+
+// ServiceStatus is one Service's Containers in one line. State, Health and
+// ExitCode are those of its worst Container, so one that stopped with an error
+// is not hidden by another that runs.
+type ServiceStatus struct {
+	Name     string `json:"name"`
+	Running  int    `json:"running"`
+	Total    int    `json:"total"`
+	State    string `json:"state"`
+	Health   string `json:"health"`
+	ExitCode int    `json:"exitCode"`
 }
 
 // UpOptions tunes a deploy. Build passes --build, else --no-build. Out, when
@@ -851,7 +867,7 @@ func (s *Service) withRefreshedStatus(ctx context.Context, req RunRequest, compo
 	compose = s.withDeployIdentity(compose)
 	status, err := s.statusFresh(ctx, req)
 	if err != nil {
-		status = ComposeStatus{}
+		status = ComposeStatus{Unread: true}
 	}
 	compose.Status = status
 	return compose
@@ -859,7 +875,7 @@ func (s *Service) withRefreshedStatus(ctx context.Context, req RunRequest, compo
 
 // withStatus attaches one Compose's live container state. It is best-effort:
 // an Engine error (e.g. Docker is unreachable) must not fail an
-// otherwise-successful read, so it degrades to a zero-value status.
+// otherwise-successful read, so it degrades to a zero status marked Unread.
 func (s *Service) withStatus(ctx context.Context, compose Compose) Compose {
 	compose = s.withDeployIdentity(compose)
 	compose.Status = s.currentStatus(ctx, compose)
@@ -877,15 +893,18 @@ func (s *Service) withStatuses(ctx context.Context, composes []Compose) []Compos
 		deployed[i] = s.isDeployed(ctx, composes[i])
 		any = any || deployed[i]
 	}
-	if !any || s.engine == nil {
+	if !any {
 		return composes
 	}
-	byProject, err := s.status.get(ctx, s.engine)
-	if err != nil {
-		return composes
+	var byProject map[string][]EngineContainer
+	err := errNoEngine
+	if s.engine != nil {
+		byProject, err = s.status.get(ctx, s.engine)
 	}
 	for i := range composes {
-		if deployed[i] {
+		if deployed[i] && err != nil {
+			composes[i].Status = ComposeStatus{Unread: true}
+		} else if deployed[i] {
 			composes[i].Status = statusOf(byProject[composes[i].DeployIdentity.ProjectName])
 		}
 	}
@@ -916,7 +935,7 @@ func (s *Service) currentStatus(ctx context.Context, compose Compose) ComposeSta
 	}
 	status, err := s.statusFresh(ctx, runRequestFor(s.dataDir, compose))
 	if err != nil {
-		return ComposeStatus{}
+		return ComposeStatus{Unread: true}
 	}
 	return status
 }
