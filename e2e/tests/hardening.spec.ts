@@ -73,18 +73,40 @@ test('a body that never arrives is not waited for, whatever refuses the request'
 
 test('the database is closed to other accounts, and Composes still read their binds', async () => {
   test.setTimeout(3 * 60_000);
-  const modes = () => inPanel(`stat -c %a ${dataDir} ${dataDir}/panel.db`).split('\n');
+  const id = runId();
+  const shared = `${dataDir}/media-${id}`;
   // As an Install from before this has them; the next start repairs it.
-  inPanel(`chmod 755 ${dataDir} && chmod 644 ${dataDir}/panel.db`);
-  docker('restart', 'relist-panel');
-  await expect
-    .poll(async () => (await call(`${sandbox().panelUrl}/healthz`).catch(() => ({ status: 0 }))).status, { timeout: 60_000 })
-    .toBe(200);
-  expect(modes()).toEqual(['750', '600']);
+  const restarted = async () => {
+    inPanel(`mkdir -p "$1/.composes" && chmod 755 "$1" "$1/.composes" && chmod 644 "$1/panel.db"`, dataDir);
+    const since = inPanel('date -u +%Y-%m-%dT%H:%M:%SZ');
+    docker('restart', 'relist-panel');
+    await expect
+      .poll(async () => (await call(`${sandbox().panelUrl}/healthz`).catch(() => ({ status: 0 }))).status, { timeout: 60_000 })
+      .toBe(200);
+    return {
+      modes: inPanel('stat -c %a "$1" "$1/.composes" "$1/panel.db"', dataDir).split('\n'),
+      // The panel logs to stderr.
+      log: execFileSync('sh', ['-c', `docker logs --since '${since}' relist-panel 2>&1`], {
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH!, ...dockerEnv() },
+      }),
+    };
+  };
+  // A disk that other services use too stays open to them.
+  inPanel('mkdir "$1"', shared);
+  try {
+    const { modes, log } = await restarted();
+    expect(modes).toEqual(['755', '750', '600']);
+    expect(log).toContain(`warning: ${dataDir} stays open to this host's other accounts, because it holds "media-${id}"`);
+  } finally {
+    inPanel('rmdir "$1"', shared);
+  }
+  const { modes, log } = await restarted();
+  expect(modes).toEqual(['750', '755', '600']);
+  expect(log).toContain(`closed ${dataDir} to this host's other accounts: mode 0755 is now 0750`);
 
   // A process that is not root reads a file through a bind below the closed
   // directory: dockerd, which mounts it, is.
-  const id = runId();
   const host = `hard-${id}.localhost`;
   const panel = await Panel.signIn();
   const { project, path, dir } = await newCompose(
@@ -168,6 +190,32 @@ secrets:
     const found = await violations();
     expect(found.length).toBeGreaterThan(0);
     expect(found.every((message: string) => message.includes('buildx would replace'))).toBe(true);
+  } finally {
+    await panel.raw('DELETE', `/api/projects/${project.id}`);
+  }
+});
+
+test('a failed build is told with its own error, whatever its steps print', async () => {
+  test.setTimeout(3 * 60_000);
+  const id = runId();
+  const panel = await Panel.signIn();
+  const { project, path, dir } = await newCompose(
+    panel,
+    `failing-${id}`,
+    `services:
+  web:
+    build:
+      context: ./app
+      dockerfile_inline: |
+        FROM nginxinc/nginx-unprivileged:alpine
+        RUN echo "failed to read /app/${id}.json: No such file or directory" >&2; exit 7
+`,
+  );
+  try {
+    inPanel('mkdir -p "$1/app"', dir);
+    const reason = await panel.deploy(path).then(() => '', (error: Error) => error.message);
+    expect(reason).toContain('did not complete successfully: exit code: 7');
+    expect(reason).not.toContain('not a file of variables');
   } finally {
     await panel.raw('DELETE', `/api/projects/${project.id}`);
   }
@@ -299,6 +347,18 @@ test('what an included Source file names is checked where it leads', async () =>
       `extends src/link.yml ${outside}`,
     ]);
     expect(await violations('include: [src/two.yml]\n')).toEqual([`extends link.yml ${outside}`]);
+    // Compose takes this ~ for its home directory, where the file is; the one
+    // in the Source is what a check of the text alone would find.
+    const home = `~/hard-${id}.yml`;
+    inPanel(
+      'printf "services:\n  other: { image: other }\n" > "$HOME/hard-$2.yml" && mkdir "$1/src/~" && cp "$HOME/hard-$2.yml" "$1/src/~/" && ' +
+        'printf "services:\n  mid: { extends: { file: ~/hard-%s.yml, service: other } }\n" "$2" > "$1/src/mid.yml"',
+      dir,
+      id,
+    );
+    expect(await violations('services: { web: { extends: { file: src/mid.yml, service: mid } } }\n')).toEqual([
+      `extends ${home} is in a home directory`,
+    ]);
     expect(await violations('include: [{ path: src/app/part.yml, env_file: src/link.env }]\n')).toEqual([
       `include env_file src/link.env ${outside}`,
     ]);
@@ -320,7 +380,7 @@ test('what an included Source file names is checked where it leads', async () =>
     const names = docker('ps', '--filter', `name=relist-c${path.split('/').pop()}-`, '--format', '{{.Label "com.docker.compose.service"}}');
     expect(names.split('\n').sort()).toEqual(['part', 'web']);
   } finally {
-    inPanel('rm -rf "$1"', other);
+    inPanel('rm -rf "$1" "$HOME/hard-$2.yml"', other, id);
     await panel.raw('DELETE', `/api/projects/${project.id}`);
   }
 });
