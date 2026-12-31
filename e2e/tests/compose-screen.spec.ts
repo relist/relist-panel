@@ -213,6 +213,20 @@ for (const [width, height] of [[992, 900], [768, 1000], [390, 844]]) {
         await gets.getByRole('button', { name: 'Close' }).last().click();
         await expect(gets).toBeHidden();
       }
+
+      await page.getByRole('tab', { name: 'Domains' }).click();
+      await page.getByRole('button', { name: /Add domain/ }).click();
+      const dialog = page.getByRole('dialog', { name: 'Add a Domain' });
+      await dialog.getByRole('button', { name: /Path, sign-in/ }).click();
+      const box = (await dialog.boundingBox())!;
+      // Room enough to read which Service is chosen.
+      expect((await dialog.getByRole('combobox', { name: 'Service' }).locator('xpath=ancestor::*[contains(concat(" ", @class, " "), " ant-select ")]').boundingBox())!.width).toBeGreaterThan(150);
+      for (const field of [dialog.getByRole('spinbutton', { name: 'Port' }), dialog.getByLabel('Add in front'), dialog.getByLabel('Entrypoint')]) {
+        const { width: w, x } = (await field.boundingBox())!;
+        expect(x).toBeGreaterThanOrEqual(box.x);
+        expect(x + w).toBeLessThanOrEqual(box.x + box.width);
+      }
+      expect(await sideways(page)).toBe(false);
     });
   });
 }

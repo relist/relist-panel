@@ -1,7 +1,21 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Compose, Domain } from '../data/types';
-import { domainFormValues, domainInput, domainLinked, domainSwitchLabel, domainUrl, domainsPendingRedeploy, httpsTag, redeployNotice, variablesPendingRedeploy } from './domains-view';
+import {
+  domainExample,
+  domainFormValues,
+  domainInput,
+  domainLinked,
+  domainSwitchLabel,
+  domainsPendingRedeploy,
+  domainUrl,
+  httpsChoice,
+  httpsFields,
+  httpsTag,
+  redeployNotice,
+  usesMoreOptions,
+  variablesPendingRedeploy,
+} from './domains-view';
 
 const domain: Domain = {
   id: 3,
@@ -43,72 +57,146 @@ describe('authGroupId', () => {
   });
 });
 
+describe('httpsChoice and httpsFields', () => {
+  it.each([
+    ['off', { certProvider: 'none', certResolver: '', https: false }],
+    ['letsencrypt', { certProvider: 'letsencrypt', certResolver: '', https: true }],
+    ['uploaded', { certProvider: 'none', certResolver: '', https: true }],
+    ['custom', { certProvider: 'custom', certResolver: 'dns', https: true }],
+  ] as const)('reads and writes %s', (choice, fields) => {
+    expect(httpsFields(choice, 'dns')).toEqual(fields);
+    expect(httpsChoice(fields)).toBe(choice);
+  });
+});
+
 describe('domainInput', () => {
-  it('clears entrypoint when the custom entrypoint switch is off', () => {
-    expect(domainInput(values({ customEntrypoint: false, entrypoint: 'stale' })).entrypoint).toBe('');
-    expect(domainInput(values({ customEntrypoint: true, entrypoint: 'web-alt' })).entrypoint).toBe('web-alt');
+  it('sends the defaults for what is left empty', () => {
+    expect(domainInput(values({}))).toEqual({
+      authGroupId: null,
+      certProvider: 'none',
+      certResolver: '',
+      entrypoint: '',
+      host: 'api.example.com',
+      https: false,
+      internalPath: '/',
+      middlewares: [],
+      path: '/',
+      port: 3000,
+      service: 'web',
+      stripPath: false,
+    });
   });
 
-  it('sends no provider and no resolver when https is off', () => {
-    const input = domainInput(values({ https: false, certProvider: 'custom', certResolver: 'dns' }));
-    expect(input.certProvider).toBe('none');
-    expect(input.certResolver).toBe('');
+  it('sends no resolver name that belongs to another choice', () => {
+    expect(domainInput(values({ certResolver: 'stale', httpsChoice: 'letsencrypt' })).certResolver).toBe('');
+    expect(domainInput(values({ certResolver: 'stale', httpsChoice: 'off' })).certResolver).toBe('');
+    expect(domainInput(values({ certResolver: ' dns ', httpsChoice: 'custom' })).certResolver).toBe('dns');
   });
 
-  it('clears the resolver when the provider is not custom', () => {
-    expect(domainInput(values({ https: true, certProvider: 'letsencrypt', certResolver: 'stale' })).certResolver).toBe('');
-    expect(domainInput(values({ https: true, certProvider: 'none', certResolver: 'stale' })).certResolver).toBe('');
-  });
-
-  it('keeps the resolver for the custom provider', () => {
-    expect(domainInput(values({ https: true, certProvider: 'custom', certResolver: 'dns' })).certResolver).toBe('dns');
+  it('gives back exactly what is stored for a Domain nobody changed', () => {
+    const { authGroupName: _name, createdAt: _created, enabled: _enabled, id: _id, updatedAt: _updated, ...stored } = domain;
+    expect(domainInput(domainFormValues(domain))).toEqual(stored);
+    // Without a path "Strip Path" does nothing, and it is still what was stored.
+    const plain = { ...stored, certProvider: 'none', certResolver: '', entrypoint: '', https: false, path: '/' } as const;
+    expect(domainInput(domainFormValues({ ...domain, ...plain }))).toEqual(plain);
   });
 });
 
 describe('domainFormValues', () => {
-  it('starts an http domain switched to https on provider none, the default', () => {
-    const http: Domain = { ...domain, https: false, certProvider: 'none', certResolver: '' };
-    const form = domainFormValues(http);
-    expect(form.https).toBe(false);
-    expect(form.certProvider).toBe('none');
-    expect(form.certResolver).toBe('');
+  it('shows a path of / as an empty field, because it changes nothing', () => {
+    expect(domainFormValues({ ...domain, internalPath: '/', path: '/' })).toMatchObject({ internalPath: '', path: '' });
+    expect(domainFormValues({ ...domain, internalPath: '/v1', path: '/api' })).toMatchObject({ internalPath: '/v1', path: '/api' });
   });
 
-  it('gives the defaults for a new domain', () => {
+  it('starts a new Domain without HTTPS, on port 80, with nothing else set', () => {
     expect(domainFormValues(undefined)).toEqual({
-      host: '',
-      path: '/',
-      internalPath: '/',
-      stripPath: false,
-      service: '',
-      port: 80,
-      entrypoint: '',
-      https: false,
-      certProvider: 'none',
-      certResolver: '',
-      middlewares: [],
       authGroupId: null,
-      customEntrypoint: false,
+      certResolver: '',
+      entrypoint: '',
+      host: '',
+      httpsChoice: 'off',
+      internalPath: '',
+      middlewares: [],
+      path: '',
+      port: 80,
+      service: '',
+      stripPath: false,
     });
   });
+});
 
-  it('copies a stored domain and turns the custom entrypoint on when it has one', () => {
-    expect(domainFormValues(domain)).toEqual({
-      host: 'api.example.com',
-      path: '/v1',
-      internalPath: '/',
-      stripPath: true,
-      service: 'web',
-      port: 3000,
-      entrypoint: 'custom-ep',
-      https: true,
-      certProvider: 'custom',
-      certResolver: 'dns',
-      middlewares: ['rate-limit@file'],
-      authGroupId: 4,
-      customEntrypoint: true,
-    });
-    expect(domainFormValues({ ...domain, entrypoint: '' }).customEntrypoint).toBe(false);
+describe('domainExample', () => {
+  const shop = (overrides: Partial<ReturnType<typeof domainFormValues>>) =>
+    domainExample({ ...domainFormValues(undefined), host: 'shop.example.com', httpsChoice: 'letsencrypt', service: 'web', ...overrides });
+  const line = (overrides: Partial<ReturnType<typeof domainFormValues>>) => {
+    const example = shop(overrides);
+    return example && `${example.from}${example.on ? ` on ${example.on}` : ''} goes to ${example.to}`;
+  };
+
+  it('waits for an address, a Service and a port', () => {
+    expect(shop({ host: '' })).toBeUndefined();
+    expect(shop({ service: '' })).toBeUndefined();
+    expect(shop({ port: null })).toBeUndefined();
+    expect(line({})).toBe('https://shop.example.com goes to web:80');
+    expect(line({ httpsChoice: 'off' })).toBe('http://shop.example.com goes to web:80');
+  });
+
+  it('shows a path as it reaches the Service', () => {
+    expect(line({ path: '/api' })).toBe('https://shop.example.com/api/users goes to web:80/api/users');
+    expect(line({ path: '/api', stripPath: true })).toBe('https://shop.example.com/api/users goes to web:80/users');
+    expect(line({ internalPath: '/v1' })).toBe('https://shop.example.com/users goes to web:80/v1/users');
+    expect(line({ internalPath: '/v1', path: '/api', stripPath: true })).toBe('https://shop.example.com/api/users goes to web:80/v1/users');
+    expect(line({ internalPath: '/v1', path: '/api' })).toBe('https://shop.example.com/api/users goes to web:80/v1/api/users');
+  });
+
+  it('removes nothing without a path, and takes a slash at the end of one', () => {
+    expect(line({ path: '/', stripPath: true })).toBe('https://shop.example.com goes to web:80');
+    expect(line({ path: '/api/', stripPath: true })).toBe('https://shop.example.com/api/users goes to web:80/users');
+  });
+
+  it('claims no scheme for an entrypoint of its own, and names it', () => {
+    expect(line({ entrypoint: 'internal', path: '/api', stripPath: true })).toBe('shop.example.com/api/users on internal goes to web:80/users');
+    expect(line({ entrypoint: 'web' })).toBe('shop.example.com on web goes to web:80');
+    expect(line({ entrypoint: 'websecure', httpsChoice: 'off' })).toBe('shop.example.com on websecure goes to web:80');
+    // The default one by its name is still the default one.
+    expect(line({ entrypoint: 'websecure' })).toBe('https://shop.example.com goes to web:80');
+    expect(line({ entrypoint: ' web ', httpsChoice: 'off' })).toBe('http://shop.example.com goes to web:80');
+  });
+
+  it('shows no example of what the server would refuse', () => {
+    for (const host of ['https://shop.example.com', 'shop.example.com/api', '*.example.com', 'shop.example.com:8080', 'shop..com']) {
+      expect(shop({ host })).toBeUndefined();
+    }
+    expect(shop({ host: `${'a'.repeat(60)}.`.repeat(5) + 'com' })).toBeUndefined();
+    for (const path of ['api', '/a b', '/a?x=1', '/a#b', '/a$b', '/a`b', '/a\tb', `/${'a'.repeat(255)}`]) {
+      expect(shop({ path })).toBeUndefined();
+      expect(shop({ internalPath: path })).toBeUndefined();
+    }
+    // A comma is refused only in the path Traefik matches.
+    expect(shop({ path: '/a,b' })).toBeUndefined();
+    expect(shop({ internalPath: '/a,b' })).toBeTruthy();
+    expect(shop({ entrypoint: 'my entry' })).toBeUndefined();
+    expect(line({ host: ' Shop.Example.com ' })).toBe('https://shop.example.com goes to web:80');
+  });
+});
+
+describe('usesMoreOptions', () => {
+  const plain: Domain = { ...domain, authGroupId: null, entrypoint: '', internalPath: '/', middlewares: [], path: '/', stripPath: false };
+
+  it('is false for a Domain with an address, a Service and HTTPS', () => {
+    expect(usesMoreOptions(plain)).toBe(false);
+    // Without a path there is nothing to remove.
+    expect(usesMoreOptions({ ...plain, stripPath: true })).toBe(false);
+  });
+
+  it.each([
+    { path: '/api' },
+    { internalPath: '/v1' },
+    { authGroupId: 4 },
+    { middlewares: ['rate-limit@file'] },
+    { entrypoint: 'web-internal' },
+  ])('is true with %o', (used) => {
+    expect(usesMoreOptions({ ...plain, ...used })).toBe(true);
   });
 });
 

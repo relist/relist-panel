@@ -5,7 +5,8 @@ import { Panel, call, runId, sandbox, traefikUrl } from '../lib/sandbox.js';
 // Turning a Domain off without deleting it (ADR-0052,
 // .scratch/domain-toggle/spec.md): the switch applies on the next deploy,
 // Traefik then answers the host with 404, the Service keeps its .internal
-// alias on relist-network, and the host stays the Project's.
+// alias on relist-network, and the host stays the Project's. The last test adds
+// one in the dialog, with a path, and sees its example come true.
 
 test.describe.configure({ mode: 'serial' });
 
@@ -149,6 +150,37 @@ test('turning it on again routes the host after the next deploy', async () => {
   expect(await domainsPendingRedeploy()).toBe(true);
   await panel.deploy(composePath);
   await expectStatus(traefikUrl(host, 'http'), 200);
+});
+
+test('a Domain added in the dialog, with a path the Service does not see, routes as its example says', async ({ page }) => {
+  const added = `dt-path-${id}.localhost`;
+  await signIn(page);
+  await page.goto(composePage);
+  await page.getByRole('button', { name: /Add domain/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add a Domain' });
+  await dialog.getByLabel('Address').fill(added);
+  await dialog.getByRole('combobox', { name: 'Service' }).click();
+  await page.getByTitle('whoami', { exact: true }).click();
+  await expect(dialog.getByRole('note', { name: 'Example' })).toHaveText(`http://${added} goes to whoami:80`);
+
+  // A field the server refuses opens the fold and is named there.
+  await dialog.getByRole('button', { name: /Path, sign-in/ }).click();
+  await dialog.getByLabel('Only under').fill('api');
+  await dialog.getByRole('button', { name: /Path, sign-in/ }).click();
+  await dialog.getByRole('button', { name: 'Add Domain' }).click();
+  await expect(dialog.getByText(/^path must start with \//)).toBeVisible();
+
+  await dialog.getByLabel('Only under').fill('/api');
+  await dialog.getByRole('checkbox', { name: 'Without /api' }).check();
+  await expect(dialog.getByRole('note', { name: 'Example' })).toHaveText(`http://${added}/api/users goes to whoami:80/users`);
+  await dialog.getByRole('button', { name: 'Add Domain' }).click();
+  await expect(page.getByRole('link', { name: `${added}/api` })).toBeVisible();
+
+  await panel.deploy(composePath);
+  await expectStatus(traefikUrl(added, 'http', '/api/users'), 200);
+  // whoami answers with the request line it got.
+  expect((await call(traefikUrl(added, 'http', '/api/users'))).body).toContain('GET /users HTTP/1.1');
+  expect((await call(traefikUrl(added, 'http', '/other'))).status).toBe(404);
 });
 
 test.afterAll(async () => {

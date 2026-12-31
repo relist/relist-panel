@@ -14,7 +14,7 @@ const { Text } = Typography;
 
 const CERTIFICATES_KEY = '/api/certificates';
 const DESCRIPTION =
-  'Traefik serves an uploaded certificate to any HTTPS domain set to provider None whose host it covers. Changes apply immediately.';
+  'Traefik serves an uploaded certificate to every Domain it covers whose HTTPS is “Yes, with a certificate from the Certificates page”. Changes apply immediately.';
 
 type Dialog = { kind: 'add' } | { kind: 'replace'; certificate: Certificate } | undefined;
 

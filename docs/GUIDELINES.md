@@ -293,12 +293,28 @@ the sheets repeats it, but a confirmation says what a Delete does then.
 
 **Domains tab**: a table of the Compose's domains (an **On** switch, host + path as a link, `service:port`, an HTTPS
 tag, Edit and Delete) with an **Add domain** button in the header and an `EmptyState` when there are none. Add and Edit
-share one modal form. Delete is a `Popconfirm` naming the Address, not a `DangerModal`: nothing on the host changes until
+share one dialog (below). Delete is a `Popconfirm` naming the Address, not a `DangerModal`: nothing on the host changes until
 the next deploy. For the same reason the On switch saves at once with no confirm, labelled `Turn off <address>` /
 `Turn on <address>` (ADR-0052). A row that is off shows its Address as secondary text, not a link, followed by an `Off`
 tag. A failed switch or Delete shows a closable `error` `Alert` above the table. An `info` `Alert` with a **Deploy** button, "Domain changes apply on the next deploy.", shows when the Compose
 has deployed before and `domainsChangedAt >= lastDeployedAt`. Above the tabs, a deploy's `warnings` show in a closable
 `warning` `Alert` until it is closed or the next deploy replaces it.
+
+**Add a Domain** / **Edit Domain** (`DomainFormModal`, 640px, labels at the left, above the fields on a phone):
+
+- Four fields show: **Address**, **Goes to** (a Service and its port) and **HTTPS**, one choice instead of a switch, a
+  provider and a resolver: "No HTTPS" (the default), "Yes, with a free certificate from Let's Encrypt", "Yes, with a
+  certificate from the Certificates page" (with a note that Traefik serves its self-signed one without it) and "Yes,
+  from another Traefik resolver", which asks for its name.
+- The rest is folded under "Path, sign-in and Traefik options": **Only under**, **Sent to web as** ("Without /api",
+  disabled without a path, and "Add in front"), **Sign-in** ("Anyone can open it" or a group; Admins can make one),
+  **Middlewares** and **Entrypoint**, whose placeholder says what empty means. The fold starts open for a Domain that
+  uses one of them and opens when the server refuses one. A folded field keeps its value.
+- A grey line shows one request and what the Service gets: "https://shop.example.com/api/users goes to web:80/users".
+  With an entrypoint of its own the scheme and port are not known, so it names the entrypoint instead:
+  "shop.example.com on internal goes to web:80". It shows nothing until the fields say enough, or for what the server
+  would refuse.
+- Footer: "Works after the next deploy" ("This Domain is off" for one that is), Cancel, **Add Domain** (**Save**).
 
 - **Header** (`ComposeHeader`): one block on the card background, from edge to edge under the app bar, that holds
   the title row and the tab bar. Content starts about 160px down. Left: the name (20px), the status tag, the
