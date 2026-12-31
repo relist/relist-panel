@@ -91,6 +91,30 @@ async function open(page: Page) {
 const row = (page: Page, name: string) => page.getByRole('group', { name, exact: true });
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
 
+/** Where a dialog is once it has stopped growing: it opens with an animation. */
+async function settled(dialog: Locator) {
+  let last = '';
+  await expect
+    .poll(async () => {
+      const before = last;
+      last = JSON.stringify(await dialog.boundingBox());
+      return last === before;
+    }, { intervals: [100] })
+    .toBe(true);
+  return (await dialog.boundingBox())!;
+}
+
+/** A variable of this Compose and a Variable Set that goes to a Service, unless an earlier test made them. */
+async function seedVariables() {
+  const own = await panel.json<{ key: string }[]>('GET', `${composePath}/variables`);
+  if (own.length === 0) await panel.json('POST', `${composePath}/variables`, { key: 'LOG_LEVEL', secret: false, value: 'debug' });
+  const sets = await panel.json<{ id: number }[]>('GET', `${composePath}/variable-sets`);
+  if (sets.length > 0) return;
+  const set = await panel.json('POST', `${composePath}/variable-sets`, { name: 'shared' });
+  await panel.json('POST', `${composePath}/variable-sets/${set.id}/entries`, { key: 'LOG_FORMAT', secret: false, value: 'json' });
+  await panel.json('PUT', `${composePath}/bindings/worker`, { setIds: [set.id] });
+}
+
 test.describe('at 1440x900', () => {
   test.use({ viewport: { height: 900, width: 1440 } });
 
@@ -165,6 +189,7 @@ test.describe('at 1440x900', () => {
 for (const [width, height] of [[992, 900], [768, 1000], [390, 844]]) {
   test.describe(`at ${width}px`, () => {
     test.use({ viewport: { height, width } });
+    test.beforeAll(seedVariables);
 
     test('keeps every setting in reach and never scrolls sideways', async ({ page }) => {
       await open(page);
@@ -205,9 +230,7 @@ for (const [width, height] of [[992, 900], [768, 1000], [390, 844]]) {
         await page.getByRole('menuitem', { name: 'worker', exact: true }).last().click();
         const gets = page.getByRole('dialog', { name: 'What worker gets' });
         await expect(gets.getByRole('row', { name: /SMTP_HOST/ })).toContainText('Set in: production');
-        // It grows as it opens: measure it once it is as wide as the window lets it be.
-        await expect.poll(async () => (await gets.boundingBox())!.width).toBeGreaterThan(width - 40);
-        const dialogBox = (await gets.boundingBox())!;
+        const dialogBox = await settled(gets);
         await inside(gets.getByRole('button', { name: 'Copy value' }), dialogBox);
         await inside(gets.getByRole('row').locator('.ant-tag'), dialogBox);
         await gets.getByRole('button', { name: 'Close' }).last().click();
@@ -218,7 +241,7 @@ for (const [width, height] of [[992, 900], [768, 1000], [390, 844]]) {
       await page.getByRole('button', { name: /Add domain/ }).click();
       const dialog = page.getByRole('dialog', { name: 'Add a Domain' });
       await dialog.getByRole('button', { name: /Path, sign-in/ }).click();
-      const box = (await dialog.boundingBox())!;
+      const box = await settled(dialog);
       // Room enough to read which Service is chosen.
       expect((await dialog.getByRole('combobox', { name: 'Service' }).locator('xpath=ancestor::*[contains(concat(" ", @class, " "), " ant-select ")]').boundingBox())!.width).toBeGreaterThan(150);
       for (const field of [dialog.getByRole('spinbutton', { name: 'Port' }), dialog.getByLabel('Add in front'), dialog.getByLabel('Entrypoint')]) {
