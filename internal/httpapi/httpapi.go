@@ -589,7 +589,7 @@ func NewHandler(ctx context.Context, d Deps) (http.Handler, func()) {
 			databaseService.Wait() // a Database being created finishes first
 		}
 	}
-	return clientIPResolver(d.TraefikApply, dataDir).Middleware(h), wait
+	return securityHeaders(clientIPResolver(d.TraefikApply, dataDir).Middleware(h)), wait
 }
 
 // clientIPResolver finds the client address the Audit log records: from
