@@ -82,7 +82,8 @@ test('stays true while the page is open, and asks before Stop and before leaving
     await editor.click();
     await page.keyboard.press('Control+End');
     await page.keyboard.type('# mine');
-    await expect(page.getByText('You have unsaved changes')).toBeVisible();
+    await expect(page.getByText('Unsaved changes')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save & Deploy' })).toBeVisible();
     await page.getByRole('menuitem', { name: 'Projects' }).click();
     const leave = page.getByRole('dialog', { name: 'Leave without saving?' });
     await expect(leave).toContainText('Your changes to docker-compose.yml are lost.');
@@ -90,13 +91,16 @@ test('stays true while the page is open, and asks before Stop and before leaving
     await expect(leave).toBeHidden();
     await expect(page).toHaveURL(new RegExp(`${made.page}`));
     await expect(editor).toContainText('# mine');
-    await page.getByRole('button', { name: 'Discard' }).first().click();
-    await expect(page.getByText('You have unsaved changes')).toBeHidden();
+    // Discard asks once.
+    await page.getByRole('button', { name: 'Discard' }).click();
+    await page.getByRole('button', { name: 'Discard changes' }).click();
+    await expect(page.getByText('Unsaved changes')).toBeHidden();
+    await expect(editor).not.toContainText('# mine');
 
     // Stop asks. Cancel leaves the containers, confirming removes them.
     const containers = async () => (await panel.json<{ status: { total: number } }>('GET', made.api)).status.total;
     const openStop = async () => {
-      await page.getByRole('button', { name: 'more' }).first().click();
+      await page.getByRole('button', { name: 'More actions' }).click();
       await page.getByRole('menuitem', { name: 'Stop containers' }).click();
       return page.getByRole('dialog', { name: `Stop ${made.name}?` });
     };

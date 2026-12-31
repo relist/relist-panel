@@ -6,14 +6,12 @@ import {
   EyeOutlined,
   FileTextOutlined,
   FullscreenOutlined,
+  HddOutlined,
   LoadingOutlined,
-  MoreOutlined,
   ReloadOutlined,
   RedoOutlined,
   RocketOutlined,
-  SaveOutlined,
   StopOutlined,
-  UndoOutlined,
 } from '@ant-design/icons';
 import {
   Alert,
@@ -36,7 +34,6 @@ import {
   Spin,
   Switch,
   Tabs,
-  Tag,
   Tooltip,
   Typography,
   theme,
@@ -68,14 +65,9 @@ import { needsRole, RoleHint } from '../components/RoleHint';
 import { ZeroDowntimeRefusalModal } from '../components/ZeroDowntimeRefusalModal';
 import { DetectDockerfilesModal } from '../components/DetectDockerfilesModal';
 import { FullscreenEditor } from '../components/FullscreenEditor';
-import {
-  CodeValue,
-  ComposeStatusTag,
-  EmptyState,
-  PageHeader,
-  RelativeTime,
-  ServiceViewTag,
-} from '../components/primitives';
+import { COMPOSE_HEADER_HEIGHT, ComposeHeader } from '../components/compose/ComposeHeader';
+import { ServerNamesModal } from '../components/compose/ServerNamesModal';
+import { ComposeStatusTag, RelativeTime, ServiceViewTag } from '../components/primitives';
 import { RemovalPlanList } from '../components/RemovalPlanList';
 import { ServiceMonitor } from '../components/ServiceMonitor';
 import { StopComposeModal } from '../components/StopComposeModal';
@@ -93,7 +85,7 @@ import { composeTag, needsAttention, serviceViews } from '../data/service-state'
 import type { ServiceView } from '../data/service-state';
 import { findComposeLocation } from '../data/types';
 import { effectiveVariableCount } from '../components/variables-view';
-import { activeComposeTab, composeDeployIdentity, internalHostnamePattern, composeLinkIsStale, deploySteps, filterLogLines, freshDeployView, hasUnsavedChanges, logServiceOptions } from './compose-view';
+import { activeComposeTab, composeDeployIdentity, composeLinkIsStale, deployLabel, deploySteps, filterLogLines, freshDeployView, hasUnsavedChanges, logServiceOptions } from './compose-view';
 import { useComposeDraft } from './useComposeDraft';
 import { useComposeSource } from './useComposeSource';
 import { useDeploymentHistory } from './useDeploymentHistory';
@@ -206,6 +198,7 @@ export function ComposePage() {
   const [logLines, setLogLines] = useState(200);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [stopOpen, setStopOpen] = useState(false);
+  const [namesOpen, setNamesOpen] = useState(false);
   const [freshOpen, setFreshOpen] = useState(false);
   // True from the first confirm until the whole save-then-deploy sequence ends:
   // the save step runs under its own pending key, so `isPending('deploy:…')`
@@ -215,9 +208,21 @@ export function ComposePage() {
   // Action failures stay on this screen as an Alert (GUIDELINES §8) — the
   // control that retries them is right there.
   const [actionError, setActionError] = useState<string>();
+  // The header stays in view, so its actions can fail far below the Alert that says why.
+  const errorRef = useRef<HTMLDivElement>(null);
+  const revealErrorRef = useRef(false);
   const [zeroDowntimeRefusal, setZeroDowntimeRefusal] = useState<ZeroDowntimeRefusedError['problems']>();
   const fail = (reason: unknown) =>
     setActionError(reason instanceof Error ? reason.message : 'Something went wrong');
+  const failAction = (reason: unknown) => {
+    revealErrorRef.current = true;
+    fail(reason);
+  };
+  useEffect(() => {
+    if (!revealErrorRef.current) return;
+    revealErrorRef.current = false;
+    errorRef.current?.scrollIntoView?.({ block: 'nearest' });
+  });
 
   // The Source decides what the header button does (Build & Deploy or Deploy).
   // Loading and failed are not "none": deploying then would pick the wrong mode,
@@ -289,6 +294,7 @@ export function ComposePage() {
     setFullscreenOpen(false);
     setFreshOpen(false);
     setStopOpen(false);
+    setNamesOpen(false);
   }, [composeId]);
 
   // The Environment card and the full screen editor's rail read the
@@ -592,7 +598,7 @@ export function ComposePage() {
     api
       .detectDockerfiles(sourcePath)
       .then(setDetected)
-      .catch(fail);
+      .catch(failAction);
   };
 
   const insertTargets = (targets: BuildTarget[]) => {
@@ -615,7 +621,7 @@ export function ComposePage() {
       await saveCompose(compose.id, draft);
       message.success('Saved docker-compose.yml');
     } catch (reason: unknown) {
-      fail(reason);
+      failAction(reason);
     }
   };
 
@@ -676,7 +682,7 @@ export function ComposePage() {
           // Possibly the Compose policy: show what it says now.
           void policy.mutate();
         }
-        fail(reason);
+        failAction(reason);
       }
     } finally {
       if (fresh) {
@@ -694,7 +700,7 @@ export function ComposePage() {
       await api.approveCompose(policyLocation, policy.data.configHash);
       message.success('Approved');
     } catch (reason: unknown) {
-      fail(reason);
+      failAction(reason);
     } finally {
       void policy.mutate();
     }
@@ -732,7 +738,7 @@ export function ComposePage() {
       }
       message.success(`${action === 'restart' ? 'Restarted' : 'Stopped'} ${compose.name}`);
     } catch (reason: unknown) {
-      fail(reason);
+      failAction(reason);
     }
   };
 
@@ -744,7 +750,7 @@ export function ComposePage() {
       message.success(`Deleted ${compose.name}`);
       navigate(paths.environment(project.id, environment.id));
     } catch (reason: unknown) {
-      fail(reason);
+      failAction(reason);
     }
   };
 
@@ -804,6 +810,13 @@ export function ComposePage() {
     },
     { type: 'divider' },
     {
+      icon: <HddOutlined />,
+      key: 'names',
+      label: 'Names on the server',
+      onClick: () => setNamesOpen(true),
+    },
+    { type: 'divider' },
+    {
       danger: true,
       disabled: !canEdit,
       icon: <DeleteOutlined />,
@@ -813,100 +826,48 @@ export function ComposePage() {
     },
   ];
 
-  return (
-    <>
-      <PageHeader
-        description={
-          <Flex align="center" gap={6} wrap>
-            <span>
-              {project.name} / {environment.name}
-            </span>
-            <span>·</span>
-            <span>
-              Last edited <RelativeTime value={compose.updatedAt} />
-            </span>
-            {compose.lastDeployedAt && (
-              <>
-                <span>·</span>
-                <span>
-                  Deployed <RelativeTime value={compose.lastDeployedAt} />
-                </span>
-              </>
-            )}
-          </Flex>
-        }
-        extra={
-          <>
-            <Dropdown menu={{ items: moreMenu }} placement="bottomRight" trigger={['click']}>
-              <Button icon={<MoreOutlined />} />
-            </Dropdown>
-            <Button
-              disabled={!dirty || !canEditFile}
-              icon={<SaveOutlined />}
-              loading={isPending(`save-compose:${compose.id}`)}
-              onClick={() => void save()}
-            >
-              Save
-            </Button>
-            <Space.Compact>
-              {latestDeployment && isActive(latestDeployment) ? (
-                <Button
-                  icon={<LoadingOutlined />}
-                  onClick={() => navigate(paths.compose(project.id, environment.id, compose.id, 'deployments'))}
-                  type="primary"
-                >
-                  {deploymentButtonLabel(latestDeployment, runningDeployment)}
-                </Button>
-              ) : (
-                <RoleHint allowed={canOperate} level="operator">
-                  <Button
-                    icon={<RocketOutlined />}
-                    disabled={!sourceReady || !canOperate || policyState === 'waiting'}
-                    loading={isPending(`deploy:${compose.id}`)}
-                    onClick={() => void deploy()}
-                    type="primary"
-                  >
-                    {policyState === 'waiting'
-                      ? 'Waiting for approval'
-                      : policyState === 'approve'
-                        ? 'Approve & Deploy'
-                        : hasSource
-                          ? 'Build & Deploy'
-                          : dirty
-                            ? 'Save & Deploy'
-                            : 'Deploy'}
-                  </Button>
-                </RoleHint>
-              )}
-              <Dropdown menu={{ items: deployMenu }} placement="bottomRight" trigger={['click']}>
-                <Button aria-label="More deploy options" disabled={!sourceReady || !canOperate || policyState === 'waiting'} icon={<DownOutlined />} type="primary" />
-              </Dropdown>
-            </Space.Compact>
-          </>
-        }
-        tags={
-          <>
-            <ComposeStatusTag lastDeployedAt={compose.lastDeployedAt} status={compose.status} tag={statusTag} />
-            <VulnBadges badge={summaryBadge(vulnSummary)} to={vulnLink({ composeId: compose.id })} />
-            {vulnSummary?.enabled && <VulnReportButton load={loadVulnReport} size="small" />}
-            {dirty && (
-              <Tag color="processing" variant="filled">
-                Unsaved changes
-              </Tag>
-            )}
-          </>
-        }
-        title={compose.name}
-      />
+  const deployBlocked = !sourceReady || !canOperate || policyState === 'waiting';
+  const deployButton = (
+    <Space.Compact>
+      {latestDeployment && isActive(latestDeployment) ? (
+        <Button
+          icon={<LoadingOutlined />}
+          onClick={() => navigate(paths.compose(project.id, environment.id, compose.id, 'deployments'))}
+          type="primary"
+        >
+          {deploymentButtonLabel(latestDeployment, runningDeployment)}
+        </Button>
+      ) : (
+        <RoleHint allowed={canOperate} level="operator">
+          <Button
+            icon={<RocketOutlined />}
+            disabled={deployBlocked}
+            loading={isPending(`deploy:${compose.id}`)}
+            onClick={() => void deploy()}
+            type="primary"
+          >
+            {deployLabel({ dirty, hasSource, policy: policyState })}
+          </Button>
+        </RoleHint>
+      )}
+      <Dropdown menu={{ items: deployMenu }} placement="bottomRight" trigger={['click']}>
+        <Button aria-label="More deploy options" disabled={deployBlocked} icon={<DownOutlined />} type="primary" />
+      </Dropdown>
+    </Space.Compact>
+  );
 
-      {actionError && (
-        <Alert
-          closable={{ afterClose: () => setActionError(undefined) }}
-          title={actionError}
-          showIcon
-          style={{ marginBottom: LAYOUT.gutterSmall }}
-          type="error"
-        />
+  const errorNotice = actionError && (
+    <Alert closable={{ afterClose: () => setActionError(undefined) }} title={actionError} showIcon type="error" />
+  );
+
+  // Between the header and the tab's content, on every tab.
+  const notices = (
+    <>
+      {errorNotice && (
+        // The margin clears the app bar and the header, which stick over it.
+        <div ref={errorRef} style={{ marginBottom: LAYOUT.gutterSmall, scrollMarginTop: LAYOUT.barHeight + COMPOSE_HEADER_HEIGHT + LAYOUT.gutterSmall }}>
+          {errorNotice}
+        </div>
       )}
 
       <div style={{ marginBottom: policy.data && policy.data.violations.length > 0 ? LAYOUT.gutterSmall : 0 }}>
@@ -937,15 +898,11 @@ export function ComposePage() {
           type="info"
         />
       )}
-      {canEdit && !canEditFile && (
-        <Alert
-          showIcon
-          style={{ marginBottom: LAYOUT.gutterSmall }}
-          title="Only an admin changes docker-compose.yml. You can deploy it and change its variables, Domains and Source."
-          type="info"
-        />
-      )}
+    </>
+  );
 
+  return (
+    <>
       <Tabs
         activeKey={activeTab}
         items={[
@@ -960,6 +917,11 @@ export function ComposePage() {
                         <Flex align="center" gap={8}>
                           <FileTextOutlined style={{ color: token.colorTextTertiary }} />
                           <Text style={{ fontFamily: CODE_FONT_STACK, fontSize: 12 }}>docker-compose.yml</Text>
+                          {!canEditFile && (
+                            <Text style={{ fontSize: 12, fontWeight: 400 }} type="secondary">
+                              Only an admin changes this file
+                            </Text>
+                          )}
                         </Flex>
                         <Space>
                           {canEditFile && (
@@ -973,22 +935,6 @@ export function ComposePage() {
                               value={editorMode}
                             />
                           )}
-                          {dirty && (
-                            <Text type="warning" style={{ fontSize: 12 }}>
-                              Modified
-                            </Text>
-                          )}
-                          <Tooltip title="Discard local edits and reload the saved file">
-                            <Button
-                              aria-label="Discard"
-                              disabled={!dirty}
-                              icon={<UndoOutlined />}
-                              onClick={discard}
-                              size="small"
-                            >
-                              {screens.sm && 'Discard'}
-                            </Button>
-                          </Tooltip>
                           <Tooltip title={canEditFile ? "Show the file a deploy would write, with the panel's additions" : needsRole('admin')}>
                             {/* The span lets the tooltip fire over the disabled button. */}
                             <span style={{ display: 'inline-flex' }}>
@@ -1017,29 +963,6 @@ export function ComposePage() {
                     }
                     variant="outlined"
                   >
-                    {dirty && (
-                      <Alert
-                        action={
-                          <Space>
-                            <Button onClick={discard} size="small">
-                              Discard
-                            </Button>
-                            <Button
-                              disabled={!canEditFile}
-                              loading={isPending(`save-compose:${compose.id}`)}
-                              onClick={() => void save()}
-                              size="small"
-                              type="primary"
-                            >
-                              Save
-                            </Button>
-                          </Space>
-                        }
-                        banner
-                        title="You have unsaved changes. Deploying will save them first."
-                        type="warning"
-                      />
-                    )}
                     {canEditFile && editorMode === 'simple' ? (
                       <SimpleEditor
                         compose={compose}
@@ -1154,7 +1077,7 @@ export function ComposePage() {
                         >
                           <RoleHint allowed={canOperate} level="operator">
                             <Button
-                              disabled={!sourceReady || !canOperate || policyState === 'waiting'}
+                              disabled={deployBlocked}
                               icon={<RocketOutlined />}
                               loading={isPending(`deploy:${compose.id}`)}
                               onClick={() => void deploy()}
@@ -1188,40 +1111,6 @@ export function ComposePage() {
                           type={troubled.some((view) => view.badge === 'error') ? 'error' : 'warning'}
                         />
                       )}
-                    </Card>
-
-                    <Card title="Deploy identity" variant="outlined">
-                      <Paragraph style={{ fontSize: 12 }} type="secondary">
-                        Frozen at Compose creation (ADR-0011). Renaming the Project or Environment does not move what is
-                        already deployed.
-                      </Paragraph>
-                      <Flex gap={10} vertical>
-                        <div>
-                          <Text strong style={{ fontSize: 12 }}>
-                            Files on disk
-                          </Text>
-                          <CodeValue
-                            copyable
-                            value={deployIdentity.directory}
-                          />
-                        </div>
-                        <div>
-                          <Text strong style={{ fontSize: 12 }}>
-                            docker compose project
-                          </Text>
-                          <CodeValue copyable value={deployIdentity.projectName} />
-                        </div>
-                        <div>
-                          <Text strong style={{ fontSize: 12 }}>
-                            Internal hostname
-                          </Text>
-                          <CodeValue value={internalHostnamePattern(deployIdentity.projectName)} />
-                          <Text style={{ fontSize: 12 }} type="secondary">
-                            How other Composes reach a Service on relist-network: one with a Domain, Traefik labels, or
-                            relist-network in its YAML. Preview lists each Service&apos;s aliases.
-                          </Text>
-                        </div>
-                      </Flex>
                     </Card>
 
                     <Card
@@ -1489,6 +1378,29 @@ export function ComposePage() {
         onChange={(key) =>
           navigate(paths.compose(project.id, environment.id, compose.id, key === 'editor' ? undefined : key))
         }
+        renderTabBar={(props, TabBar) => (
+          <>
+            <ComposeHeader
+              badges={
+                <>
+                  <VulnBadges badge={summaryBadge(vulnSummary)} to={vulnLink({ composeId: compose.id })} />
+                  {vulnSummary?.enabled && <VulnReportButton load={loadVulnReport} size="small" />}
+                </>
+              }
+              canSave={canEditFile}
+              compose={compose}
+              deploy={deployButton}
+              dirty={dirty}
+              menu={moreMenu}
+              onDiscard={discard}
+              onSave={() => void save()}
+              saving={isPending(`save-compose:${compose.id}`)}
+              tabs={<TabBar {...props} style={{ marginBottom: 0 }} />}
+              tag={statusTag}
+            />
+            {notices}
+          </>
+        )}
       />
 
       <SourceModal
@@ -1532,7 +1444,14 @@ export function ComposePage() {
         dirty={dirty}
         draft={draft}
         environment={environment}
-        notice={changedNotice}
+        notice={
+          (errorNotice || changedNotice) && (
+            <Flex gap={8} vertical>
+              {errorNotice}
+              {changedNotice}
+            </Flex>
+          )
+        }
         onChange={setDraft}
         onClose={() => setFullscreenOpen(false)}
         onDiscard={discard}
@@ -1545,6 +1464,8 @@ export function ComposePage() {
       />
 
       {leaveDialog}
+
+      <ServerNamesModal identity={deployIdentity} onClose={() => setNamesOpen(false)} open={namesOpen} />
 
       <StopComposeModal
         compose={stopOpen ? compose : undefined}

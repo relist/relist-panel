@@ -447,7 +447,11 @@ export function AppShell() {
         >
           <Flex align="center" gap={16} justify="space-between" style={{ height: '100%' }}>
             {/* A single crumb would just repeat the page title below it. */}
-            {crumbs.length > 1 && <Breadcrumb items={crumbs} />}
+            {crumbs.length > 1 && (
+              <div className="rp-crumbs">
+                <Breadcrumb items={crumbs} />
+              </div>
+            )}
             {/* `marginInlineStart: 'auto'` rather than relying on `space-between`:
                 on routes with a single crumb the Breadcrumb is absent, and a lone
                 child of `space-between` sits at the start — the prototype parked

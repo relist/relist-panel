@@ -300,7 +300,7 @@ describe('Delete confirmation', () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByRole('heading', { name: 'Compose 7' });
-    await user.click(screen.getByRole('button', { name: 'more' }));
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
     await user.click(await screen.findByRole('menuitem', { name: /Delete Compose/ }));
     return { dialog: await screen.findByRole('dialog', { name: 'Delete this Compose?' }), user };
   }
@@ -408,7 +408,7 @@ describe('Roles on the Compose page', () => {
     await waitFor(() => expect((screen.getByRole('button', { name: /Deploy$/ }) as HTMLButtonElement).disabled).toBe(true));
     expect((screen.getByRole('button', { name: 'More deploy options' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: /Deploy now/ }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole('button', { name: /Save/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
     expect(screen.getByRole('tab', { name: /Terminal/ }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('tab', { name: /Volumes/ }).getAttribute('aria-disabled')).toBe('true');
     expect(api.listVolumes).not.toHaveBeenCalled();
@@ -422,7 +422,7 @@ describe('Roles on the Compose page', () => {
     renderPage();
     await screen.findByRole('heading', { name: 'Compose 7' });
     await waitFor(() => expect((screen.getByRole('button', { name: /Deploy$/ }) as HTMLButtonElement).disabled).toBe(false));
-    expect((screen.getByRole('button', { name: /Save/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'More deploy options' }));
     const fresh = await screen.findByRole('menuitem', { name: /Deploy with fresh volumes/ });
     expect(fresh.getAttribute('aria-disabled')).toBe('true');
@@ -437,8 +437,8 @@ describe('Roles on the Compose page', () => {
     await screen.findByRole('heading', { name: 'Compose 7' });
     await waitFor(() => expect(api.listVolumes).toHaveBeenCalled());
     expect(screen.queryByText('You can view this Compose. Changing it needs the Editor role.')).toBeNull();
-    expect(screen.getByText('Only an admin changes docker-compose.yml. You can deploy it and change its variables, Domains and Source.')).toBeTruthy();
-    expect((screen.getByRole('button', { name: /Save/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('Only an admin changes this file')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
     expect((screen.getByRole('button', { name: 'Preview' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByRole('tab', { name: /Terminal/ }).getAttribute('aria-disabled')).not.toBe('true');
   });
@@ -608,7 +608,7 @@ describe('Stop', () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByRole('heading', { name: 'Compose 7' });
-    await user.click(screen.getByRole('button', { name: 'more' }));
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
     await user.click(await screen.findByRole('menuitem', { name: /Stop containers/ }));
     return { dialog: await screen.findByRole('dialog', { name: 'Stop Compose 7?' }), user };
   }
@@ -637,6 +637,86 @@ describe('Stop', () => {
   });
 });
 
+describe('Header', () => {
+  beforeEach(() => { vi.spyOn(api, 'getSource').mockResolvedValue(null); });
+
+  it('shows unsaved edits in one place, on every tab, and drops them once asked', async () => {
+    vi.spyOn(api, 'logs').mockResolvedValue({ logs: '' });
+    const user = userEvent.setup();
+    const router = renderPage();
+    await screen.findByRole('heading', { name: 'Compose 7' });
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+    act(() => yamlEditor.props!.onChange!('services: {}\n'));
+    expect(screen.getAllByText('Unsaved changes')).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /Discard/ })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /Save & Deploy/ })).toBeTruthy();
+
+    await user.click(screen.getByRole('tab', { name: 'Logs' }));
+    expect(router.state.location.pathname).toBe(paths.compose(1, 2, 7, 'logs'));
+    await user.click(screen.getByRole('button', { name: /Discard/ }));
+    await user.click(await screen.findByRole('button', { name: 'Discard changes' }));
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+    expect(screen.getByRole('button', { name: /Deploy$/ }).textContent).toBe('Deploy');
+  });
+
+  it('saves from the header', async () => {
+    const save = vi.spyOn(api, 'updateCompose').mockResolvedValue({ ...compose(7), yamlContent: 'services: {}\n' });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole('heading', { name: 'Compose 7' });
+    act(() => yamlEditor.props!.onChange!('services: {}\n'));
+    await user.click(screen.getByRole('button', { name: 'save Save' }));
+    expect(await screen.findByText('Saved docker-compose.yml')).toBeTruthy();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+  });
+
+  it('brings the reason into view when a save fails, on the page and in full screen', async () => {
+    vi.spyOn(api, 'updateCompose').mockRejectedValue(new Error('yaml: line 3: did not find expected key'));
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByRole('heading', { name: 'Compose 7' });
+      act(() => yamlEditor.props!.onChange!('services: {}\n'));
+      await user.click(screen.getByRole('button', { name: 'save Save' }));
+      expect(await screen.findByText('yaml: line 3: did not find expected key')).toBeTruthy();
+      expect(scroll).toHaveBeenCalledTimes(1);
+
+      await user.click(screen.getByRole('button', { name: 'Full screen editor' }));
+      const full = await screen.findByRole('dialog');
+      expect(within(full).getByText('yaml: line 3: did not find expected key')).toBeTruthy();
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
+  it('says a build comes after the save when a Source is connected', async () => {
+    vi.mocked(api.getSource).mockResolvedValue(source);
+    renderPage();
+    await screen.findByRole('heading', { name: 'Compose 7' });
+    await screen.findByRole('button', { name: /Build & Deploy$/ });
+    act(() => yamlEditor.props!.onChange!('services: {}\n'));
+    expect(screen.getByRole('button', { name: /Save, Build & Deploy$/ })).toBeTruthy();
+  });
+
+  it('shows a Viewer the names on the server', async () => {
+    vi.mocked(api.authStatus).mockResolvedValue({
+      authenticated: true,
+      user: { id: 5, email: 'm@example.com', isAdmin: false, isOwner: false },
+      access: { projects: [{ id: 1, role: null, environments: [{ id: 2, role: 'viewer' }] }] },
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('You can view this Compose. Changing it needs the Editor role.');
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.getByRole('menuitem', { name: /Restart containers/ }).getAttribute('aria-disabled')).toBe('true');
+    await user.click(screen.getByRole('menuitem', { name: /Names on the server/ }));
+    expect(await screen.findByRole('dialog', { name: 'Names on the server' })).toBeTruthy();
+  });
+});
+
 describe('Leaving with unsaved edits', () => {
   async function edited() {
     vi.spyOn(api, 'getSource').mockResolvedValue(null);
@@ -660,7 +740,7 @@ describe('Leaving with unsaved edits', () => {
     vi.spyOn(api, 'removalPlan').mockResolvedValue({ composes: [] });
     vi.spyOn(api, 'deleteCompose').mockResolvedValue(undefined);
     const { router, user } = await edited();
-    await user.click(screen.getByRole('button', { name: 'more' }));
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
     await user.click(await screen.findByRole('menuitem', { name: /Delete Compose/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Delete this Compose?' });
     await user.type(within(dialog).getByRole('textbox'), 'Compose 7');

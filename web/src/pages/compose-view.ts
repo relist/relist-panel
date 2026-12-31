@@ -37,7 +37,7 @@ export function activeComposeTab(tab?: string): ComposeTab {
   return 'editor';
 }
 
-/** The unsaved-changes rule behind the header tag, the `Modified` marker and the banner. */
+/** The unsaved-changes rule behind the header's tag, Discard and Save. */
 export function hasUnsavedChanges(draft: string, savedYaml: string): boolean {
   return draft !== savedYaml;
 }
@@ -50,6 +50,14 @@ export function hasUnsavedChanges(draft: string, savedYaml: string): boolean {
 export function deploySteps(dirty: boolean, canSave: boolean): readonly ('deploy' | 'save')[] {
   // Only an admin saves the file (ADR-0032); anyone else deploys the saved one.
   return dirty && canSave ? ['save', 'deploy'] : ['deploy'];
+}
+
+/** What a Deploy does, in the words of its button: every step it takes, the save included. */
+export function deployLabel(state: { dirty: boolean; hasSource: boolean; policy: 'approve' | 'deploy' | 'waiting' }): string {
+  if (state.policy === 'waiting') return 'Waiting for approval';
+  if (state.policy === 'approve') return 'Approve & Deploy';
+  if (state.dirty) return state.hasSource ? 'Save, Build & Deploy' : 'Save & Deploy';
+  return state.hasSource ? 'Build & Deploy' : 'Deploy';
 }
 
 /** The `web-1` in `web-1  | GET /healthz`: the label `docker compose logs` puts before the pipe. */

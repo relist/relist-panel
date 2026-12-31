@@ -259,12 +259,25 @@ tag. A failed switch or Delete shows a closable `error` `Alert` above the table.
 has deployed before and `domainsChangedAt >= lastDeployedAt`. Above the tabs, a deploy's `warnings` show in a closable
 `warning` `Alert` until it is closed or the next deploy replaces it.
 
-- **Header**: name, status tag, `Unsaved changes` tag when dirty; actions graded by weight —
-  `⋮` (Restart / Stop / Delete), `Save`, and one primary `Deploy` that becomes
-  `Save & Deploy` while the editor is dirty.
-- **Editor**: `docker-compose.yml` label, `Modified` marker, `Preview`, `Discard`, a full screen button, and a banner
-  offering Save/Discard while dirty. Below the `sm` breakpoint `Discard` and `Preview` drop their text and keep
-  icon, tooltip and aria-label, so the full screen button stays on the header.
+- **Header** (`ComposeHeader`): one block on the card background, from edge to edge under the app bar, that holds
+  the title row and the tab bar. Content starts about 160px down. Left: the name (20px), the status tag, the
+  vulnerability badges and "Deployed 3 minutes ago", with the last edit in its tooltip ("Last edited …" stands
+  there before the first deploy). The breadcrumb names the Project and Environment, so the header does not.
+  Right: `⋮` (Restart, Stop, **Names on the server**, Delete), then the Deploy split button.
+- **Unsaved edits show in the header and nowhere else**, on every tab: an `Unsaved changes` tag, **Discard**
+  (a `Popconfirm`: "Discard your changes?") and **Save**. Without edits none of the three is there. Deploy names
+  every step it takes: `Save & Deploy`, or `Save, Build & Deploy` with a Source. From 992px the block sticks under
+  the app bar while there are unsaved edits, so Save stays in reach.
+- **Alerts** (a failed action, the Compose policy, a file somebody else changed, a Source that did not load, the
+  Viewer note) sit between the header and the tab's content, on every tab. A failed Save, Deploy or other header
+  action scrolls its Alert into view, because the header can be used from far below it. Full screen shows it too.
+- **Names on the server**: a small modal every role can open, with the folder on disk and the `docker compose -p`
+  name, both copyable, the stable Internal hostname pattern `<service>.<project name>.internal` (not copyable, it
+  has a placeholder) with one line on which Services get it (ADR-0014), and the note that these never change
+  (ADR-0005, ADR-0011).
+- **Editor**: `docker-compose.yml` label, with "Only an admin changes this file" beside it for everyone else,
+  `Preview` and a full screen button. Below the `sm` breakpoint `Preview` drops its text and keeps icon, tooltip
+  and aria-label.
 - **Preview**: a read-only modal with the file a deploy would write for the current draft — the environment
   file, the Domains tab's Traefik labels, and relist-network with its `.internal` aliases where needed; `${KEY}` left as references, never values.
   It loads once per opening, says when the draft is unsaved, shows the deploy's warnings as `warning` alerts
@@ -273,7 +286,7 @@ has deployed before and `domainsChangedAt >= lastDeployedAt`. Above the tabs, a 
 - **Full screen editor**: the icon-only button in the editor header opens the same file — one Monaco
   model, shared by `path`, so the two editors are the same document rather than a synced copy — in a
   true full screen modal. A 56px toolbar carries the filename, the `project / environment / compose`
-  trail, the status tag, `Modified`, `Discard`, `Save` and a close button, plus the standing line that
+  trail, the status tag, the header's `Unsaved changes`, `Discard` and `Save`, and a close button, plus the standing line that
   edits are shared with the page and closing does not discard them. The YAML fills the rest; the right
   rail (340px, hairline divider) lists the variables a deploy writes — the Environment's, with this Compose's own laid over them (a Compose Variable wins its key and carries a `compose` tag) — with the same masking, reveal, copy
   and `secret` / `plain` treatment as §4.5. Whitespace matters here more than anywhere else, so the
@@ -299,10 +312,6 @@ has deployed before and `domainsChangedAt >= lastDeployedAt`. Above the tabs, a 
   Addresses stop answering, and that Volumes and files stay and Deploy starts it again. No name to type.
 - **Leaving asks first** when it would lose something: unsaved edits, an open terminal session, or both in
   one dialog. Changing tabs inside the Compose never asks.
-- **Deploy identity**: the on-disk path and the `docker compose -p` name, both copyable, with the
-  ADR-0005 note that identity is frozen at creation; then the stable Internal hostname pattern
-  `<service>.<project name>.internal` (not copyable — it has a placeholder) and one line on which
-  Services get it, pointing at Preview for each Service's exact aliases (ADR-0014).
 - **Environment**: which Environment supplies variables, count, and how to reference them.
 - **Activity**: this Compose's recent actions.
 - **Logs tab** (read on open, not a drawer): service filter (every Service the host or the logs name,
@@ -736,7 +745,7 @@ counts.
 - Surfaces come from tokens only: page = `colorBgLayout`, cards = `colorBgContainer`, inset blocks =
   `colorFillQuaternary`. No hex values in screen code.
 - One `PageHeader` per screen: title + tags, secondary description, right-aligned actions, hairline
-  bottom border.
+  bottom border. The Compose screen has its own `ComposeHeader` instead (§4.6), because its tab bar is part of it.
 - Cards group; they do not decorate. A card holding one line of text should not be a card.
 - Editor screens are the exception to max-width: the Compose screen uses the whole 1280px column,
   with the editor sized to its content, between `LAYOUT.editorAutoMinHeight` and
@@ -763,7 +772,8 @@ Reusable pieces live in `web-design/src/components/`; port them into `web/src/` 
 
 | Pattern | File | Rule |
 | --- | --- | --- |
-| `PageHeader` | `components/primitives.tsx` | Every screen opens with exactly one. |
+| `PageHeader` | `components/primitives.tsx` | Every screen opens with exactly one, but the Compose screen. |
+| `ComposeHeader` | `components/compose/ComposeHeader.tsx` | The Compose screen's title row and tab bar in one block, with unsaved edits, `⋮` and Deploy. |
 | `StatCard` | `components/primitives.tsx` | Label, value, 12px hint, optional icon chip. Four per row. |
 | `ComposeStatusTag` / `ComposeStatusInline` | `components/primitives.tsx` | Tag form for headers/cards, dot form for tables. |
 | `EmptyState` | `components/primitives.tsx` | Glyph + title + one-line explanation + the action that resolves it. |
@@ -795,8 +805,8 @@ Reusable pieces live in `web-design/src/components/`; port them into `web/src/` 
 - Errors stay on their screen as an `Alert` with a `Retry` action. No toast that vanishes before it is
   read.
 - Status changes only after the call resolves — the UI never predicts the host's state.
-- Unsaved YAML is always visible: header tag, `Modified` marker, banner with Save/Discard. Deploy
-  saves first and says so.
+- Unsaved YAML is always visible, in one place: the header's tag, Discard and Save (§4.6). Deploy saves first and
+  says so on its button.
 - Unsaved YAML is never lost to a link: leaving the Compose asks first (§4.6).
 - Destructive actions: `Popconfirm` for cheap deletes (one variable), a plain confirm modal for Stop,
   which a deploy undoes, and a typed-name modal for anything removing volumes or files. A file delete inside a Volume is a `Popconfirm` naming the
