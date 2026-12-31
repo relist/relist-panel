@@ -931,6 +931,8 @@ export function ComposePage() {
               <ComposeDomainsTab
                 compose={compose}
                 deploying={isPending(`deploy:${compose.id}`)}
+                // Another Compose starts afresh: no open dialog, and no late answer, comes along.
+                key={compose.id}
                 onDeploy={() => void deploy()}
                 onOpenEditor={() => navigate(paths.compose(project.id, environment.id, compose.id))}
                 onReloadZeroDowntime={reloadZeroDowntime}

@@ -109,6 +109,8 @@ export function DomainFormModal({
 
   return (
     <Modal
+      cancelButtonProps={{ disabled: saving }}
+      closable={{ disabled: saving }}
       confirmLoading={saving}
       destroyOnHidden
       footer={(_, { CancelBtn, OkBtn }) => (
@@ -123,7 +125,10 @@ export function DomainFormModal({
         </Flex>
       )}
       okText={domain ? 'Save' : 'Add Domain'}
-      onCancel={onCancel}
+      // A save on its way cannot be taken back, and its answer belongs to this dialog.
+      onCancel={() => {
+        if (!saving) onCancel();
+      }}
       onOk={() => form.submit()}
       open={open}
       title={domain ? 'Edit Domain' : 'Add a Domain'}
