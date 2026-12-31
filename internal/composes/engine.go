@@ -7,6 +7,9 @@ import "context"
 type EngineContainer struct {
 	ID, Name, Service, Project string
 	Running                    bool
+	State                      string // as Docker says it: running, exited, restarting, created, paused, dead
+	Health                     string // "" without a health check, else starting, healthy or unhealthy
+	ExitCode                   int    // what it last ended with, 0 while it runs
 }
 
 // EngineMount is one volume mount of a Container. Anonymous is Docker's own

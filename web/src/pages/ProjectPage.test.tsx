@@ -104,6 +104,28 @@ describe('ProjectPage deploy', () => {
   });
 });
 
+describe('Stop in the Compose list', () => {
+  it('asks first, naming the Compose of that row', async () => {
+    vi.mocked(api.listComposes).mockResolvedValue([
+      compose(7, 'Compose A'),
+      { ...compose(8, 'Compose B'), status: { running: 2, total: 2 } },
+    ]);
+    vi.spyOn(api, 'listDomains').mockResolvedValue({ domains: [], services: [] });
+    const stop = vi.spyOn(api, 'stopCompose').mockResolvedValue(compose(8, 'Compose B'));
+    const user = userEvent.setup();
+    renderPage();
+    const row = (await screen.findByText('Compose B')).closest('tr')!;
+    await user.click(within(row).getByRole('button', { name: 'Actions for Compose B' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Stop/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Stop Compose B?' });
+    expect(within(dialog).getByText(/Its 2 containers are stopped and removed\./)).toBeTruthy();
+    expect(stop).not.toHaveBeenCalled();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Stop containers' }));
+    await waitFor(() => expect(stop).toHaveBeenCalledWith({ composeId: 8, environmentId: 2, projectId: 1 }));
+  });
+});
+
 describe('Roles on the Project page', () => {
   const member = { id: 5, email: 'm@example.com', isAdmin: false, isOwner: false };
   const as = (projectRole: 'editor' | null, environmentRole: 'viewer' | 'operator' | 'editor') =>

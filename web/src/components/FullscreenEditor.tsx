@@ -10,6 +10,7 @@ import {
 } from '@ant-design/icons';
 import { Alert, App, Button, Flex, Input, Modal, Tag, Tooltip, Typography, theme } from 'antd';
 import { useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { editor as MonacoEditorApi } from 'monaco-editor';
 import { useNavigate } from 'react-router';
 import { CODE_FONT_STACK, LAYOUT } from '../app/theme';
@@ -17,6 +18,7 @@ import { paths } from '../app/paths';
 import { ComposeStatusTag, EmptyState } from './primitives';
 import { YamlEditor } from './YamlEditor';
 import { isSecret, maskedValue, railVariables, type RailVariable } from './variables-view';
+import type { ComposeTag } from '../data/service-state';
 import type { Compose, ComposeVariable, Environment, Project } from '../data/types';
 
 const { Text } = Typography;
@@ -157,6 +159,7 @@ export function FullscreenEditor({
   dirty,
   draft,
   environment,
+  notice,
   onChange,
   onClose,
   onDiscard,
@@ -165,6 +168,7 @@ export function FullscreenEditor({
   project,
   readOnly = false,
   saving,
+  tag,
 }: {
   compose: Compose;
   /** This Compose's own variables; each overrides an Environment Variable of the same key. `undefined` until loaded. */
@@ -174,6 +178,8 @@ export function FullscreenEditor({
   dirty: boolean;
   draft: string;
   environment: Environment;
+  /** What the page says about the file, which this editor would cover. */
+  notice?: ReactNode;
   onChange: (value: string) => void;
   onClose: () => void;
   onDiscard: () => void;
@@ -183,6 +189,8 @@ export function FullscreenEditor({
   /** Only an admin changes the file (ADR-0032); anyone else reads it here. */
   readOnly?: boolean;
   saving: boolean;
+  /** The page's status tag, where the Services say more than the counts. */
+  tag?: ComposeTag;
 }) {
   const { token } = theme.useToken();
   const navigate = useNavigate();
@@ -255,7 +263,7 @@ export function FullscreenEditor({
               <Text type="secondary" style={{ fontSize: 12 }}>
                 {project.name} / {environment.name} / {compose.name}
               </Text>
-              <ComposeStatusTag lastDeployedAt={compose.lastDeployedAt} status={compose.status} />
+              <ComposeStatusTag lastDeployedAt={compose.lastDeployedAt} status={compose.status} tag={tag} />
             </Flex>
             <Text type="secondary" style={{ fontSize: 12 }}>
               {readOnly
@@ -284,6 +292,8 @@ export function FullscreenEditor({
           </Tooltip>
         </Flex>
       </Flex>
+
+      {notice && <div style={{ flex: 'none', padding: LAYOUT.gutterSmall }}>{notice}</div>}
 
       {/* The modal is the bounded box: it owns the height and nothing inside it scrolls the page. */}
       <Flex style={{ flex: 1, minHeight: 0 }}>

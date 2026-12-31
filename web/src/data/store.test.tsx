@@ -25,6 +25,9 @@ vi.mock('./api', async (importOriginal) => {
       deleteSetEntry: vi.fn(),
       deleteVariableSet: vi.fn(),
       getCompose: vi.fn(),
+      listServices: vi.fn(),
+      stopCompose: vi.fn(),
+      updateCompose: vi.fn(),
       listComposes: vi.fn(),
       listEnvironments: vi.fn(),
       listProjects: vi.fn(),
@@ -60,7 +63,7 @@ describe('Variable Set writes', () => {
     mocked.listProjects.mockResolvedValue([{ id: 1, name: 'p' }] as never);
     mocked.listEnvironments.mockResolvedValue([{ id: 2, name: 'e' }] as never);
     mocked.listComposes.mockResolvedValue([{ id: 7, name: 'a' }, { id: 8, name: 'b' }] as never);
-    mocked.getCompose.mockImplementation((async ({ composeId }: { composeId: number }) => ({ id: composeId, name: 'x' })) as never);
+    mocked.getCompose.mockImplementation((async ({ composeId }: { composeId: number }) => ({ id: composeId, name: 'x', status: { running: 0, total: 0 } })) as never);
     mocked.listVariableSets.mockResolvedValue([] as never);
     mocked.createSetEntry.mockResolvedValue({} as never);
     mocked.updateSetEntry.mockResolvedValue({} as never);
@@ -126,7 +129,7 @@ describe('.env replace', () => {
     mocked.listProjects.mockResolvedValue([{ id: 1, name: 'p' }] as never);
     mocked.listEnvironments.mockResolvedValue([{ id: 2, name: 'e' }] as never);
     mocked.listComposes.mockResolvedValue([{ id: 7, name: 'a' }] as never);
-    mocked.getCompose.mockResolvedValue({ id: 7, name: 'a' } as never);
+    mocked.getCompose.mockResolvedValue({ id: 7, name: 'a', status: { running: 0, total: 0 } } as never);
   });
 
   const location = { composeId: 7, environmentId: 2, projectId: 1 };
@@ -280,5 +283,93 @@ describe('Access after Environment changes', () => {
       await hook.result.current.deleteEnvironment(1, 2);
     });
     await waitFor(() => expect(mocked.authStatus.mock.calls.length).toBe(calls + 1));
+  });
+});
+
+describe('pollCompose', () => {
+  const at = (minute: number) => `2026-12-30T10:0${minute}:00Z`;
+  const saved = (over: object = {}) => ({ id: 7, name: 'a', status: { running: 1, total: 1 }, updatedAt: at(1), yamlContent: 'one', ...over });
+  const down = { running: 1, services: [{ exitCode: 1, health: '', name: 'job', running: 0, state: 'exited', total: 1 }], total: 2 };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocked.authStatus.mockResolvedValue({ authenticated: true } as never);
+    mocked.listProjects.mockResolvedValue([{ id: 1, name: 'p' }] as never);
+    mocked.listEnvironments.mockResolvedValue([{ id: 2, name: 'e' }] as never);
+    mocked.listComposes.mockResolvedValue([saved()] as never);
+    mocked.listServices.mockResolvedValue([] as never);
+  });
+
+  const stored = (hook: Awaited<ReturnType<typeof loadedPanel>>) => hook.result.current.projects[0].environments[0].composes[0];
+
+  /** A read that answers when told to. */
+  function slowRead() {
+    let answer!: (compose: object) => void;
+    mocked.getCompose.mockReturnValue(new Promise((resolve) => { answer = resolve as never; }) as never);
+    return (compose: object) => answer(compose);
+  }
+
+  it('brings the new status, with nothing pending while it reads', async () => {
+    const hook = await loadedPanel();
+    const answer = slowRead();
+    let done!: Promise<void>;
+    act(() => { done = hook.result.current.pollCompose(7); });
+    expect(hook.result.current.isPending('status:7')).toBe(false);
+    expect(hook.result.current.isPending('services:7')).toBe(false);
+    await act(async () => { answer(saved({ status: down })); await done; });
+    expect(stored(hook).status).toEqual(down);
+    expect(hook.result.current.checkedAt[7]).toBeTruthy();
+  });
+
+  it('gives way to a stop that answered while it was reading', async () => {
+    const hook = await loadedPanel();
+    const answer = slowRead();
+    mocked.stopCompose.mockResolvedValue(saved({ status: { running: 0, total: 0 } }) as never);
+    let done!: Promise<void>;
+    act(() => { done = hook.result.current.pollCompose(7); });
+    await act(async () => { await hook.result.current.stopCompose(7); });
+    await act(async () => { answer(saved({ status: { running: 1, total: 1 } })); await done; });
+    expect(stored(hook).status).toEqual({ running: 0, total: 0 });
+  });
+
+  it('never brings an older file back over a save', async () => {
+    const hook = await loadedPanel();
+    const answer = slowRead();
+    mocked.updateCompose.mockResolvedValue(saved({ updatedAt: at(2), yamlContent: 'two' }) as never);
+    let done!: Promise<void>;
+    act(() => { done = hook.result.current.pollCompose(7); });
+    await act(async () => { await hook.result.current.saveCompose(7, 'two'); });
+    await act(async () => { answer(saved({ status: down })); await done; });
+    expect(stored(hook)).toMatchObject({ status: down, updatedAt: at(2), yamlContent: 'two' });
+  });
+
+  it('keeps the status when Docker does not answer the panel', async () => {
+    const hook = await loadedPanel();
+    mocked.getCompose.mockResolvedValue(saved({ status: { running: 0, total: 0, unread: true } }) as never);
+    await act(async () => { await hook.result.current.pollCompose(7); });
+    expect(stored(hook).status).toEqual({ running: 1, total: 1 });
+    expect(hook.result.current.checkedAt[7]).toBeUndefined();
+  });
+
+  it('lets no slow refresh bring back the file before a save, or the status before a stop', async () => {
+    const hook = await loadedPanel();
+    const answer = slowRead();
+    mocked.updateCompose.mockResolvedValue(saved({ updatedAt: at(2), yamlContent: 'two' }) as never);
+    mocked.stopCompose.mockResolvedValue(saved({ status: { running: 0, total: 0 }, updatedAt: at(2), yamlContent: 'two' }) as never);
+    let done!: Promise<void>;
+    act(() => { done = hook.result.current.refreshStatus(7); });
+    await act(async () => { await hook.result.current.saveCompose(7, 'two'); });
+    await act(async () => { await hook.result.current.stopCompose(7); });
+    await act(async () => { answer(saved({ domainsChangedAt: at(1) })); await done; });
+    expect(stored(hook)).toMatchObject({ domainsChangedAt: at(1), status: { running: 0, total: 0 }, updatedAt: at(2), yamlContent: 'two' });
+  });
+
+  it('keeps what is there when a read fails, and does not claim to have checked', async () => {
+    const hook = await loadedPanel();
+    mocked.getCompose.mockRejectedValue(new Error('gone'));
+    mocked.listServices.mockRejectedValue(new Error('gone'));
+    await act(async () => { await hook.result.current.pollCompose(7); });
+    expect(stored(hook).status).toEqual({ running: 1, total: 1 });
+    expect(hook.result.current.checkedAt[7]).toBeUndefined();
   });
 });

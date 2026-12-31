@@ -285,15 +285,28 @@ has deployed before and `domainsChangedAt >= lastDeployedAt`. Above the tabs, a 
   gets the `EmptyState` with a `Manage` link to the Environment's Variables tab; while the Compose Variables
   load, or if they fail (a warning), it does not claim an empty or complete list. Esc and the close button close the
   modal; the draft survives both, and the modal closes itself if the Compose changes underneath it.
-- **Status rail**: overall tag + "Checked 3 minutes ago"; per-service rows (name, health dot, state
-  tag, image, ports); a warning alert when something is down; `Deploy now` when nothing has ever run.
+- **Status rail**: overall tag + "Checked 3 minutes ago"; one row per Service the host has a container
+  of, running or not (name, state tag, image, ports); an alert that names each Service needing
+  attention and why ("importer has stopped with exit code 1"), with **Open logs** filtered to those
+  Services; `Deploy now` when nothing has ever run. The state words are in §5.
+- **The status stays true while the page is open**: it is read again every 30 seconds, not while the
+  browser tab is hidden, and at once when the tab is shown again. A read shows no spinner, a failed one
+  changes nothing, and none touches unsaved text. When somebody else saved the file under unsaved edits,
+  a `warning` alert, on the page and in full screen, says "This file was changed by someone else. Saving
+  replaces their version." with **Load the new version**. When Docker does not answer the panel
+  (`status.unread`), the last status stays, with its age.
+- **Stop asks first**, here and in the Project's list: a dialog saying how many containers go, which
+  Addresses stop answering, and that Volumes and files stay and Deploy starts it again. No name to type.
+- **Leaving asks first** when it would lose something: unsaved edits, an open terminal session, or both in
+  one dialog. Changing tabs inside the Compose never asks.
 - **Deploy identity**: the on-disk path and the `docker compose -p` name, both copyable, with the
   ADR-0005 note that identity is frozen at creation; then the stable Internal hostname pattern
   `<service>.<project name>.internal` (not copyable — it has a placeholder) and one line on which
   Services get it, pointing at Preview for each Service's exact aliases (ADR-0014).
 - **Environment**: which Environment supplies variables, count, and how to reference them.
 - **Activity**: this Compose's recent actions.
-- **Logs tab** (read on open, not a drawer): service filter, line count, copy; `Follow` is visible but disabled, with a tooltip
+- **Logs tab** (read on open, not a drawer): service filter (every Service the host or the logs name,
+  stopped ones too), line count, copy; `Follow` is visible but disabled, with a tooltip
   explaining that streaming is out of v1 scope.
 - **Deploy with fresh volumes**: the typed-name confirmation displays a warning
   that named volume data is permanently deleted before deployment and is not
@@ -674,8 +687,8 @@ seconds, so there is no Refresh button.
 
 ## 5. Status vocabulary
 
-One vocabulary, everywhere a Compose state appears. Derived entirely from the API's
-`running` / `total` counts — no new backend field.
+One vocabulary, everywhere a Compose state appears, derived from the API's `running` / `total`
+counts.
 
 | State | Condition | Rendering | Notes |
 | --- | --- | --- | --- |
@@ -685,8 +698,14 @@ One vocabulary, everywhere a Compose state appears. Derived entirely from the AP
 | Not deployed | `total = 0`, never deployed | **dashed outline** tag, `Not deployed` | Must not read as "healthy but empty" |
 
 - In dense table cells use the dot form (`● Running 2/2`) instead of a filled tag.
-- Service-level states in the rail: `running` (success), `exited` (error), `restarting` (warning),
-  `created` (default). Health is a separate dot: healthy / unhealthy / starting.
+- On the Compose screen the header and rail tag also use the status's per-Service entries
+  (`web/src/data/service-state.ts`): it names the Service in trouble (`1/2 · importer stopped`), and a
+  Service that ended without an error and is not meant to stay up is work done, not an outage
+  (`Running · 1 finished`, green).
+- Service states on that screen: `Running` (success), `Starting` (processing), `Restarting`
+  (warning), `Stopped` and `Unhealthy` (error), and in default grey `Finished`, `Paused`, `Not started`,
+  `Not running` (every container is gone) and `Not deployed`. The worst
+  container speaks for its Service. The Monitor tab shows one container's own state and health.
 - Never colour a whole row by status. Colour the dot, the tag or the count.
 
 ## 6. Layout and spacing grammar
@@ -778,8 +797,9 @@ Reusable pieces live in `web-design/src/components/`; port them into `web/src/` 
 - Status changes only after the call resolves — the UI never predicts the host's state.
 - Unsaved YAML is always visible: header tag, `Modified` marker, banner with Save/Discard. Deploy
   saves first and says so.
-- Destructive actions: `Popconfirm` for cheap deletes (one variable), typed-name modal for anything
-  removing containers, volumes or files. A file delete inside a Volume is a `Popconfirm` naming the
+- Unsaved YAML is never lost to a link: leaving the Compose asks first (§4.6).
+- Destructive actions: `Popconfirm` for cheap deletes (one variable), a plain confirm modal for Stop,
+  which a deploy undoes, and a typed-name modal for anything removing volumes or files. A file delete inside a Volume is a `Popconfirm` naming the
   path — permanent, with no trash, because a hidden trash directory inside the Volume would be
   visible to the application using it.
 - **Warn; do not gate.** Writing to a Volume whose Compose is running can corrupt a live database,

@@ -143,16 +143,93 @@ func (f *statusFixture) composes(t *testing.T) []Compose {
 }
 
 func ec(project, service string, running bool) EngineContainer {
-	return EngineContainer{ID: project + service, Project: project, Service: service, Running: running}
+	state := "exited"
+	if running {
+		state = "running"
+	}
+	return EngineContainer{ID: project + service, Project: project, Service: service, Running: running, State: state}
 }
 
 func TestStatusOf(t *testing.T) {
 	got := statusOf([]EngineContainer{ec("p", "web", true), ec("p", "web", false), ec("p", "db", true)})
-	if want := (ComposeStatus{Running: 2, Total: 3, Services: []string{"db", "web"}}); !reflect.DeepEqual(got, want) {
+	want := ComposeStatus{Running: 2, Total: 3, Services: []string{"db", "web"}, ByService: []ServiceStatus{
+		{Name: "db", Running: 1, Total: 1, State: "running"},
+		{Name: "web", Running: 1, Total: 2, State: "exited"},
+	}}
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("statusOf = %+v, want %+v", got, want)
 	}
-	if got := statusOf(nil); !reflect.DeepEqual(got, ComposeStatus{}) || got.Services != nil {
+	if got := statusOf(nil); !reflect.DeepEqual(got, ComposeStatus{}) || got.Services != nil || got.ByService != nil {
 		t.Fatalf("statusOf(nil) = %+v, want the zero value", got)
+	}
+}
+
+// A Service with several Containers reads as its worst one.
+func TestStatusOfByService(t *testing.T) {
+	up := func(health string) EngineContainer {
+		return EngineContainer{Running: true, State: "running", Health: health}
+	}
+	exited := func(code int) EngineContainer { return EngineContainer{State: "exited", ExitCode: code} }
+	in := func(state string) EngineContainer { return EngineContainer{State: state} }
+	for name, tc := range map[string]struct {
+		containers []EngineContainer
+		want       ServiceStatus
+	}{
+		"running":                       {[]EngineContainer{up(""), up("")}, ServiceStatus{Running: 2, Total: 2, State: "running"}},
+		"one stopped with an error":     {[]EngineContainer{up(""), exited(1)}, ServiceStatus{Running: 1, Total: 2, State: "exited", ExitCode: 1}},
+		"the error, whatever the order": {[]EngineContainer{exited(1), in("restarting"), up("")}, ServiceStatus{Running: 1, Total: 3, State: "exited", ExitCode: 1}},
+		"one unhealthy":                 {[]EngineContainer{up("healthy"), up("unhealthy")}, ServiceStatus{Running: 2, Total: 2, State: "running", Health: "unhealthy"}},
+		"one starting":                  {[]EngineContainer{up("starting"), up("healthy")}, ServiceStatus{Running: 2, Total: 2, State: "running", Health: "starting"}},
+		"unhealthy before finished":     {[]EngineContainer{exited(0), up("unhealthy")}, ServiceStatus{Running: 1, Total: 2, State: "running", Health: "unhealthy"}},
+		"finished":                      {[]EngineContainer{exited(0)}, ServiceStatus{Total: 1, State: "exited"}},
+		"dead":                          {[]EngineContainer{in("restarting"), in("dead")}, ServiceStatus{Total: 2, State: "dead"}},
+		"created":                       {[]EngineContainer{up("healthy"), in("created")}, ServiceStatus{Running: 1, Total: 2, State: "created"}},
+		"paused":                        {[]EngineContainer{up("healthy"), in("paused")}, ServiceStatus{Running: 1, Total: 2, State: "paused"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for i := range tc.containers {
+				tc.containers[i].Service = "web"
+			}
+			tc.want.Name = "web"
+			got := statusOf(tc.containers)
+			if !reflect.DeepEqual(got.ByService, []ServiceStatus{tc.want}) {
+				t.Fatalf("ByService = %+v, want [%+v]", got.ByService, tc.want)
+			}
+		})
+	}
+
+	// A Container without a Service label counts, and names no Service.
+	if got := statusOf([]EngineContainer{up("")}); got.Total != 1 || got.ByService != nil {
+		t.Fatalf("no label = %+v, want one container and no Service", got)
+	}
+}
+
+// The Compose answer names each Service, so the screen can tell a stopped one
+// from one that was never deployed.
+func TestComposeAnswerCarriesServices(t *testing.T) {
+	f := newStatusFixture(t, []int64{1, 2}, 2)
+	importer := ec("relist-c1", "importer", false)
+	importer.ExitCode = 1
+	f.engine.all = []EngineContainer{ec("relist-c1", "api", true), importer}
+	mux := http.NewServeMux()
+	f.svc.RegisterRoutes(mux)
+	get := func(path string) string {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/projects/7/environments/3/composes"+path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d: %s", path, rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	want := `"status":{"running":1,"total":2,"services":[{"name":"api","running":1,"total":1,"state":"running","health":"","exitCode":0},{"name":"importer","running":0,"total":1,"state":"exited","health":"","exitCode":1}]}`
+	for _, path := range []string{"", "/1"} {
+		if body := get(path); !strings.Contains(body, want) {
+			t.Errorf("GET %q = %s, want %s", path, body, want)
+		}
+	}
+	if body := get("/2"); !strings.Contains(body, `"status":{"running":0,"total":0}`) {
+		t.Errorf("not deployed = %s, want no services", body)
 	}
 }
 
@@ -309,6 +386,24 @@ func TestStatusesUndeployedNoCall(t *testing.T) {
 	}
 	if got[0].Status.Total != 0 || got[1].Status.Total != 0 {
 		t.Fatalf("statuses = %+v", got)
+	}
+}
+
+// A zero status that says nothing is told apart from one that was read, and
+// from a Compose nobody deployed.
+func TestEngineDownIsUnread(t *testing.T) {
+	f := newStatusFixture(t, []int64{1, 2}, 2)
+	f.engine.err = errors.New("cannot connect to the docker daemon")
+	list := f.svc.withStatuses(context.Background(), f.composes(t))
+	if !list[0].Status.Unread || list[1].Status.Unread {
+		t.Fatalf("list = %+v, want only the deployed Compose unread", list)
+	}
+	if one := f.svc.withStatus(context.Background(), f.composes(t)[0]); !one.Status.Unread {
+		t.Fatalf("one = %+v, want unread", one.Status)
+	}
+	f.engine.err = nil
+	if one := f.svc.withStatus(context.Background(), f.composes(t)[0]); one.Status.Unread {
+		t.Fatalf("one = %+v, want a status that was read", one.Status)
 	}
 }
 

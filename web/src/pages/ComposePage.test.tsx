@@ -3,7 +3,7 @@ import '../test/dom-setup';
 
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { App } from 'antd';
+import { App, ConfigProvider } from 'antd';
 import { useEffect } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { paths } from '../app/paths';
 import { api, ZeroDowntimeRefusedError } from '../data/api';
 import { PanelProvider, usePanel } from '../data/store';
-import type { Compose, ComposeSource } from '../data/types';
+import type { Compose, ComposeSource, ServiceStatus } from '../data/types';
 import { ComposePage } from './ComposePage';
 
 // Monaco's workers need a browser; the Source card, modal, and controls remain real.
@@ -65,6 +65,11 @@ function compose(id: number): Compose {
   };
 }
 
+/** One Service as the Compose's status names it, running unless told otherwise. */
+function onHost(name: string, over: Partial<ServiceStatus> = {}): ServiceStatus {
+  return { exitCode: 0, health: '', name, running: 1, state: 'running', total: 1, ...over };
+}
+
 const source: ComposeSource = {
   branch: 'main',
   headSha: '',
@@ -86,14 +91,18 @@ function LoadProjectTree() {
 function renderPage(composeId = 7, tab?: string) {
   const router = createMemoryRouter([
     { element: <ComposePage />, path: '/projects/:projectId/env/:environmentId/compose/:composeId/:tab?' },
+    { element: <p>another page</p>, path: '*' },
   ], { initialEntries: [paths.compose(1, 2, composeId, tab)] });
+  // Without motion a closed Modal leaves the DOM at once; jsdom never ends the animation.
   render(
-    <App>
-      <PanelProvider>
-        <LoadProjectTree />
-        <RouterProvider router={router} />
-      </PanelProvider>
-    </App>,
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <App>
+        <PanelProvider>
+          <LoadProjectTree />
+          <RouterProvider router={router} />
+        </PanelProvider>
+      </App>
+    </ConfigProvider>,
   );
   return router;
 }
@@ -110,6 +119,8 @@ beforeEach(() => {
     composes: [], createdAt: '2026-10-12T00:00:00Z', id: 2, name: 'production', projectId: 1, variables: [],
   }]);
   vi.spyOn(api, 'listComposes').mockResolvedValue([compose(7), compose(8)]);
+  // What a poll reads is what the tree already holds, unless a test says otherwise.
+  vi.spyOn(api, 'getCompose').mockImplementation(async ({ composeId }) => (await api.listComposes(1, 2)).find((c) => c.id === composeId)!);
   vi.spyOn(api, 'listVariables').mockResolvedValue([]);
   vi.spyOn(api, 'listComposeVariables').mockResolvedValue([]);
   vi.spyOn(api, 'listServices').mockResolvedValue([]);
@@ -328,6 +339,7 @@ describe('Delete confirmation', () => {
 
 describe('Compose vulnerability badges', () => {
   it('renders vulnerability badges in the header and per Service', async () => {
+    vi.mocked(api.listComposes).mockResolvedValue([{ ...compose(7), status: { running: 1, services: [onHost('api')], total: 1 } }]);
     vi.spyOn(api, 'listServices').mockResolvedValue([
       { service: 'api', containerId: 'c1', containerName: 'x-api-1', image: 'shop-web:latest', state: 'running', health: 'none', ports: [] },
     ]);
@@ -525,5 +537,135 @@ describe('Editor mode', () => {
     renderPage();
     await screen.findByRole('heading', { name: 'Compose 7' });
     expect(screen.queryByRole('radio', { name: 'Simple' })).toBeNull();
+  });
+});
+
+describe('What the Services are doing', () => {
+  const yamlContent = 'services:\n  api:\n    image: nginx\n    restart: unless-stopped\n  importer:\n    image: alpine\n';
+  const deployed = (services: ServiceStatus[]): Compose => ({
+    ...compose(7),
+    lastDeployedAt: '2026-10-12T00:00:00Z',
+    status: { running: services.reduce((sum, s) => sum + s.running, 0), services, total: services.length },
+    yamlContent,
+  });
+  const ended = (exitCode: number) => onHost('importer', { exitCode, running: 0, state: 'exited' });
+
+  beforeEach(() => { vi.spyOn(api, 'getSource').mockResolvedValue(null); });
+
+  it('names a stopped Service in the header and the Status card, and opens its logs', async () => {
+    vi.mocked(api.listComposes).mockResolvedValue([deployed([onHost('api'), ended(1)])]);
+    vi.spyOn(api, 'logs').mockResolvedValue({ logs: 'api-1       | listening\nimporter-1  | FATAL: LEDGER_URL is not set' });
+    const user = userEvent.setup();
+    const router = renderPage();
+    expect((await screen.findAllByText('1/2 · importer stopped')).length).toBeGreaterThan(0);
+    expect(screen.getByText('Stopped')).toBeTruthy();
+    expect(screen.getByText('importer has stopped with exit code 1')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Open logs' }));
+    expect(router.state.location.pathname).toBe(paths.compose(1, 2, 7, 'logs'));
+    expect(await screen.findByText(/LEDGER_URL is not set/)).toBeTruthy();
+    expect(screen.queryByText(/listening/)).toBeNull();
+  });
+
+  it('is content with a migration that ended without an error', async () => {
+    vi.mocked(api.listComposes).mockResolvedValue([deployed([onHost('api'), ended(0)])]);
+    renderPage();
+    expect((await screen.findAllByText('Running · 1 finished')).length).toBeGreaterThan(0);
+    expect(screen.getByText('Finished')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open logs' })).toBeNull();
+  });
+
+  it('shows what a later read says, and keeps unsaved text when somebody else saved', async () => {
+    const read = vi.mocked(api.getCompose);
+    const first = deferred<Compose>();
+    vi.mocked(api.listComposes).mockResolvedValue([deployed([onHost('api'), ended(0)])]);
+    read.mockReturnValue(first.promise);
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findAllByText('Running · 1 finished');
+    act(() => yamlEditor.props!.onChange!('mine'));
+
+    await act(async () => {
+      first.resolve({ ...deployed([onHost('api', { health: 'unhealthy' }), ended(0)]), updatedAt: '2026-10-12T00:05:00Z', yamlContent: 'theirs' });
+    });
+    expect((await screen.findAllByText('1/2 · api unhealthy')).length).toBeGreaterThan(0);
+    expect(yamlEditor.props!.value).toBe('mine');
+    expect(screen.getByText('This file was changed by someone else. Saving replaces their version.')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Load the new version' }));
+    expect(yamlEditor.props!.value).toBe('theirs');
+    expect(screen.queryByText(/changed by someone else/)).toBeNull();
+  });
+});
+
+describe('Stop', () => {
+  const running: Compose = { ...compose(7), lastDeployedAt: '2026-10-12T00:00:00Z', status: { running: 1, services: [onHost('api')], total: 1 } };
+
+  async function openStop() {
+    vi.spyOn(api, 'getSource').mockResolvedValue(null);
+    vi.mocked(api.listComposes).mockResolvedValue([running]);
+    vi.spyOn(api, 'listDomains').mockResolvedValue({ domains: [], services: [] });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole('heading', { name: 'Compose 7' });
+    await user.click(screen.getByRole('button', { name: 'more' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Stop containers/ }));
+    return { dialog: await screen.findByRole('dialog', { name: 'Stop Compose 7?' }), user };
+  }
+
+  it('asks first, and Cancel stops nothing', async () => {
+    const stop = vi.spyOn(api, 'stopCompose').mockResolvedValue({ ...running, status: { running: 0, total: 0 } });
+    const { dialog, user } = await openStop();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it('stops once confirmed', async () => {
+    const stop = vi.spyOn(api, 'stopCompose').mockResolvedValue({ ...running, status: { running: 0, total: 0 } });
+    const { dialog, user } = await openStop();
+    await user.click(within(dialog).getByRole('button', { name: 'Stop containers' }));
+    expect(await screen.findByText('Stopped Compose 7')).toBeTruthy();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes on a failure, so the page shows why', async () => {
+    vi.spyOn(api, 'stopCompose').mockRejectedValue(new Error('stop failed: no daemon'));
+    const { dialog, user } = await openStop();
+    await user.click(within(dialog).getByRole('button', { name: 'Stop containers' }));
+    expect(await screen.findByText('stop failed: no daemon')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Stop Compose 7?' })).toBeNull());
+  });
+});
+
+describe('Leaving with unsaved edits', () => {
+  async function edited() {
+    vi.spyOn(api, 'getSource').mockResolvedValue(null);
+    const user = userEvent.setup();
+    const router = renderPage();
+    await screen.findByRole('heading', { name: 'Compose 7' });
+    act(() => yamlEditor.props!.onChange!('services: {}\n'));
+    return { router, user };
+  }
+
+  it('asks, and Stay keeps the text', async () => {
+    const { router, user } = await edited();
+    await act(async () => { await router.navigate(paths.compose(1, 2, 8)); });
+    const dialog = await screen.findByRole('dialog', { name: 'Leave without saving?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Stay' }));
+    expect(router.state.location.pathname).toBe(paths.compose(1, 2, 7));
+    expect(yamlEditor.props!.value).toBe('services: {}\n');
+  });
+
+  it('does not ask after the Compose is deleted', async () => {
+    vi.spyOn(api, 'removalPlan').mockResolvedValue({ composes: [] });
+    vi.spyOn(api, 'deleteCompose').mockResolvedValue(undefined);
+    const { router, user } = await edited();
+    await user.click(screen.getByRole('button', { name: 'more' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Delete Compose/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete this Compose?' });
+    await user.type(within(dialog).getByRole('textbox'), 'Compose 7');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete Compose' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(paths.environment(1, 2)));
+    expect(screen.queryByText('Leave without saving?')).toBeNull();
   });
 });

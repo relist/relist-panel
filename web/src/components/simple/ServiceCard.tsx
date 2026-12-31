@@ -2,7 +2,9 @@ import { EllipsisOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Dropdown, Flex, Tag, Tooltip } from 'antd';
 import type { Document } from 'yaml';
 
+import type { ServiceView } from '../../data/service-state';
 import type { ComposeService, ComposeSource, Domain } from '../../data/types';
+import { ServiceViewTag } from '../primitives';
 import { EnvironmentSection } from './sections/EnvironmentSection';
 import { HealthSection } from './sections/HealthSection';
 import { MoreSection } from './sections/MoreSection';
@@ -31,6 +33,7 @@ export function ServiceCard({
   onOpenYaml,
   service,
   source,
+  view,
   violations,
   zeroDowntime,
 }: {
@@ -41,7 +44,10 @@ export function ServiceCard({
   domainsLoading: boolean;
   /** This Service's enabled Domains. */
   enabledDomains: Domain[];
+  /** The collector's facts about its running Container. */
   fact?: ComposeService;
+  /** Its state on the host. */
+  view?: ServiceView;
   names: { compose: string; environment: string; project: string };
   onConnectSource(): void;
   /** Why Delete is unavailable, or null. */
@@ -69,7 +75,7 @@ export function ServiceCard({
       title={
         <Flex align="center" gap={8}>
           <span>{service}</span>
-          {fact && <Tag>{fact.state}</Tag>}
+          {view && <ServiceViewTag view={view} />}
           {zeroDowntime && <Tag color="blue">Zero-downtime</Tag>}
         </Flex>
       }

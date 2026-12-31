@@ -7,6 +7,7 @@ import type { ComposePolicy } from '../../data/api';
 import { violationsByService } from '../../data/compose-simple/attention';
 import { openCompose } from '../../data/compose-simple/document';
 import { addService, deleteBlockedBy, deleteService, serviceNames } from '../../data/compose-simple/services';
+import { serviceViews } from '../../data/service-state';
 import { usePanel } from '../../data/store';
 import type {
   Compose,
@@ -118,6 +119,9 @@ export function SimpleEditor({
     };
   }, [composeId, domainsChangedAt, loadDomains]);
 
+  // A Service added in the draft has a place in the list before the host knows it.
+  const views = useMemo(() => serviceViews(compose, names), [compose, names]);
+
   if (!opened.ok) {
     return (
       <Alert
@@ -162,10 +166,10 @@ export function SimpleEditor({
 
   const list = (
     <ServiceList
-      facts={services}
       framed={Boolean(servicesTarget)}
       names={names}
       toCheck={toCheck}
+      views={views}
       onAdd={() => setAdding(true)}
       onSelect={setPicked}
       selected={selected}
@@ -196,6 +200,7 @@ export function SimpleEditor({
             service={selected}
             violations={violations.get(selected) ?? []}
             source={source}
+            view={views.find((view) => view.name === selected)}
             zeroDowntime={zeroDowntime?.find((entry) => entry.service === selected)?.enabled ?? false}
           />
         )}

@@ -162,9 +162,29 @@ export function serviceFromFacts(facts: ServiceFacts): ComposeService {
   };
 }
 
+/**
+ * One Service's Containers as the Engine lists them, in any state. `state`,
+ * `health` and `exitCode` are its worst Container's. `service-state.ts` says
+ * what they mean.
+ */
+export type ServiceStatus = {
+  name: string;
+  running: number;
+  total: number;
+  /** Docker's own word: running, exited, restarting, created, paused, dead. */
+  state: string;
+  /** Empty without a health check. */
+  health: string;
+  exitCode: number;
+};
+
 export type ComposeStatus = {
   running: number;
   total: number;
+  /** Absent when the host has no Container of this Compose. */
+  services?: ServiceStatus[];
+  /** The panel could not ask Docker: the zero counts say nothing about the host. */
+  unread?: boolean;
 };
 
 export type Compose = {

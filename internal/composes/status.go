@@ -19,19 +19,61 @@ const snapshotTimeout = 10 * time.Second
 // distinct Service names, sorted.
 func statusOf(containers []EngineContainer) ComposeStatus {
 	var status ComposeStatus
-	seen := map[string]bool{}
+	byService := map[string][]EngineContainer{}
 	for _, c := range containers {
 		status.Total++
 		if c.Running {
 			status.Running++
 		}
-		if c.Service != "" && !seen[c.Service] {
-			seen[c.Service] = true
-			status.Services = append(status.Services, c.Service)
+		if c.Service != "" {
+			byService[c.Service] = append(byService[c.Service], c)
 		}
 	}
+	for name := range byService {
+		status.Services = append(status.Services, name)
+	}
 	sort.Strings(status.Services)
+	for _, name := range status.Services {
+		status.ByService = append(status.ByService, serviceStatusOf(name, byService[name]))
+	}
 	return status
+}
+
+// serviceStatusOf sums up one Service's containers, at least one.
+func serviceStatusOf(name string, containers []EngineContainer) ServiceStatus {
+	status := ServiceStatus{Name: name, Total: len(containers)}
+	worst := containers[0]
+	for _, c := range containers {
+		if c.Running {
+			status.Running++
+		}
+		if severity(c) > severity(worst) {
+			worst = c
+		}
+	}
+	status.State, status.Health, status.ExitCode = worst.State, worst.Health, worst.ExitCode
+	return status
+}
+
+// severity orders container states by how much they need a look.
+func severity(c EngineContainer) int {
+	switch {
+	case c.State == "dead", c.State == "exited" && c.ExitCode != 0:
+		return 7
+	case c.State == "restarting":
+		return 6
+	case c.State == "running" && c.Health == "unhealthy":
+		return 5
+	case c.State == "exited":
+		return 4
+	case c.State == "created":
+		return 3
+	case c.State != "running":
+		return 2 // paused, or a state of a later Docker
+	case c.Health == "starting":
+		return 1
+	}
+	return 0
 }
 
 // snapshot shares one ComposeContainers call between list requests: callers
