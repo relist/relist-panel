@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"relist-panel/internal/httpbody"
 	"relist-panel/internal/safely"
 )
 
@@ -85,11 +86,20 @@ func (s *OldHost) session(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// decode reads a JSON body from a caller that has shown its key or cookie.
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	return decodeUpTo(w, r, 1<<20, v)
+}
+
+func decodeUpTo(w http.ResponseWriter, r *http.Request, limit int64, v any) bool {
 	if r.Body == nil || r.ContentLength == 0 {
 		return true
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(v); err != nil {
+	if err := httpbody.Read(w, r, limit); err != nil {
+		writeJSONError(w, err.Status, err.Message)
+		return false
+	}
+	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid JSON body")
 		return false
 	}
@@ -101,7 +111,8 @@ func (s *OldHost) claim(w http.ResponseWriter, r *http.Request) {
 		Token     string `json:"token"`
 		ClaimedBy string `json:"claimedBy"`
 	}
-	if !decode(w, r, &in) {
+	// The one route here that anyone can reach.
+	if !decodeUpTo(w, r, httpbody.PublicLimit, &in) {
 		return
 	}
 	key, err := s.d.Store.Claim(r.Context(), in.Token, in.ClaimedBy)

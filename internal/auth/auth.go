@@ -15,6 +15,7 @@ import (
 	"net/mail"
 	"relist-panel/internal/audit"
 	"relist-panel/internal/clientip"
+	"relist-panel/internal/httpbody"
 	"strings"
 	"sync"
 	"time"
@@ -165,10 +166,20 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 }
 
 // Middleware protects every route except the health endpoint, auth endpoints,
-// and the frontend files needed to render the auth screens.
+// and the frontend files needed to render the auth screens. A public route
+// gets its body already read, within the bounds httpbody sets on a caller
+// nobody knows yet; only a signed-in User is free of its deadline.
 func (s *Service) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if publicPath(r.URL.Path) || (s.selfAuthenticated != nil && s.selfAuthenticated(r.URL.Path)) {
+		if s.selfAuthenticated != nil && s.selfAuthenticated(r.URL.Path) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if publicPath(r.URL.Path) {
+			if err := httpbody.Read(w, r, httpbody.PublicLimit); err != nil {
+				writeError(w, err.Status, err.Message)
+				return
+			}
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -179,6 +190,9 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		if authenticated {
+			if r.ContentLength != 0 {
+				httpbody.Lift(w)
+			}
 			next.ServeHTTP(w, r.WithContext(WithUser(r.Context(), user)))
 			return
 		}
