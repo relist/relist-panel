@@ -1,4 +1,4 @@
-import { Segmented, Typography } from 'antd';
+import { Segmented, Skeleton, Typography } from 'antd';
 
 import { CODE_FONT_STACK } from '../../../app/theme';
 import { readableAlias } from '../../../data/compose-simple/alias';
@@ -33,12 +33,20 @@ export function ReachSection({
 }: Pick<SectionProps, 'apply' | 'doc' | 'onOpenYaml' | 'service'> & {
   /** Every Domain of this Service, also the ones that are off. */
   domains: Domain[];
-  /** Until the Domains are known, nothing here may change. */
+  /** Until the Domains are known, nothing here may change; while they load, no answer shows. */
   domainsState?: DomainsState;
   names: { compose: string; environment: string; project: string };
   onOpenDomains(): void;
   onReloadDomains?(): void;
 }) {
+  // A Domain alone can open the Service to the internet, so the file's answer could be wrong.
+  if (domainsState === 'loading') {
+    return (
+      <SettingRow label={LABEL} note={<span role="status">Loading its Domains…</span>}>
+        <Skeleton.Input active />
+      </SettingRow>
+    );
+  }
   const enabled = domains.filter((domain) => domain.enabled);
   const reach = readReach(doc, service, new Set(enabled.length > 0 ? [service] : []));
   if (reach.kind === 'readOnly') {

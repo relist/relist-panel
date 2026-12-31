@@ -243,6 +243,8 @@ modes and for every role. An ordinary Service fits 1440×900 with no scrolling. 
 - **A row says what a deploy does**, or that it cannot tell. A Domain that is off still counts as Other Composes
   (ADR-0052), `env_file` is named because the panel does not read those files, and a `deploy.restart_policy` leaves If
   it stops by itself to YAML mode. A read that failed says so and offers **Try again**; it never looks like "none".
+  A read still under way shows a skeleton, never a guess: Who can reach it says "Loading its Domains…" until they are
+  known, as a Domain alone can open the Service to the internet.
 - **YAML mode**: the same sheet with the editor in place of the rows, under a bar that names the file, with "Only an
   admin changes this file" for everyone else. A click on a Service goes to it in the file and leaves the focus where
   it is. The editor sizes itself to its content, clamped between `LAYOUT.editorAutoMinHeight` (320px) and
