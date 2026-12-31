@@ -17,6 +17,9 @@ func OpenAndMigrate(databasePath string) (*sql.DB, error) {
 	if err := os.MkdirAll(filepath.Dir(databasePath), 0o750); err != nil {
 		return nil, fmt.Errorf("create database directory: %w", err)
 	}
+	if err := keepPrivate(databasePath); err != nil {
+		return nil, err
+	}
 
 	// foreign_keys is a per-connection setting, so it lives in the DSN: database/sql
 	// replaces a connection whose query was interrupted, and a pragma run once
@@ -33,6 +36,10 @@ func OpenAndMigrate(databasePath string) (*sql.DB, error) {
 	if err := db.Ping(); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("ping SQLite database: %w", err)
+	}
+	if err := restrictOpened(db); err != nil {
+		db.Close()
+		return nil, err
 	}
 
 	if err := Migrate(db); err != nil {

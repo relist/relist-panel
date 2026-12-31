@@ -214,7 +214,9 @@ Override the defaults via environment variables (or the `.env` file next to
   set it also becomes the published host port, which otherwise defaults to
   `8888`. The host port is bound to `127.0.0.1` only
 - `RELIST_DATA_DIR` (default `/var/lib/relist-panel`) — bind-mounted at the
-  **same path** on the host and inside the panel container, per ADR-0002
+  **same path** on the host and inside the panel container, per ADR-0002. Give
+  the panel a directory of its own: at every start it closes the directory to
+  the host's other accounts, since the database in it holds secrets
 - `RELIST_DOMAIN` (default `panel.localhost`) — the Host rule Traefik routes
   to the panel on, and the domain passkeys are made for
 - `TRAEFIK_HTTP_PORT` (default `80`) — the host port Traefik's HTTP
