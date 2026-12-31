@@ -139,6 +139,23 @@ test.describe('at 1440x900', () => {
     await expect(page.getByRole('heading', { name: 'worker', exact: true })).toBeVisible();
   });
 
+  test('says it is loading, not who can reach the Service, until its Domains arrive', async ({ page }) => {
+    await open(page);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(`**${composePath}/domains`, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.reload();
+    const reach = row(page, 'Who can reach it');
+    await expect(reach.getByRole('status')).toHaveText('Loading its Domains…');
+    await expect(reach.getByRole('radio')).toHaveCount(0);
+    release();
+    await expect(reach.getByRole('radio', { name: 'The internet' })).toBeChecked();
+    await expect(reach.getByRole('status')).toHaveCount(0);
+  });
+
   test('says where each variable is set, and gives a Variable Set to one Service', async ({ page }) => {
     await open(page);
     await page.getByRole('tab', { name: 'Variables' }).click();

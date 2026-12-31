@@ -310,11 +310,20 @@ describe('ReachSection', () => {
     expect(h.apply).not.toHaveBeenCalled();
   });
 
-  it('offers nothing to change until the Domains are known', () => {
+  it('says it is loading, and gives no answer, until the Domains are known', () => {
+    const base = { ...harness(text), doc: open(text), names, onOpenDomains: vi.fn(), service: 'web' };
+    const view = render(<ReachSection {...base} domains={[]} domainsState="loading" />);
+    expect(screen.getByRole('status').textContent).toBe('Loading its Domains…');
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.queryByText(/The other Services here call it/)).toBeNull();
+    view.rerender(<ReachSection {...base} domains={[domain]} domainsState="ready" />);
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(radio('The internet').checked).toBe(true);
+  });
+
+  it('offers nothing to change when the Domains could not be read', () => {
     const base = { ...harness(text), doc: open(text), domains: [], names, onOpenDomains: vi.fn(), service: 'web' };
-    const view = render(<ReachSection {...base} domainsState="loading" />);
-    for (const choice of screen.getAllByRole('radio')) expect(choice.hasAttribute('disabled')).toBe(true);
-    view.rerender(<ReachSection {...base} domainsState="failed" />);
+    render(<ReachSection {...base} domainsState="failed" />);
     for (const choice of screen.getAllByRole('radio')) expect(choice.hasAttribute('disabled')).toBe(true);
     expect(screen.getByText(/Its Domains could not be read, and they decide this too\./)).toBeTruthy();
   });
