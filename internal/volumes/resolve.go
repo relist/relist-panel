@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"sort"
+
+	"relist-panel/internal/composeconfig"
 )
 
 // ComposeRef identifies one deployed Compose to the Docker CLI: its project
@@ -175,7 +177,9 @@ type volumeKey struct {
 // volumes, so nothing here parses YAML or touches a path.
 func parseComposeConfig(output []byte) (Resolution, error) {
 	var config composeConfig
-	if err := json.Unmarshal(output, &config); err != nil {
+	// A bind's Source is its real path: the one an operation mounts and the
+	// one the Compose policy checks.
+	if err := json.Unmarshal(composeconfig.Unescape(output), &config); err != nil {
 		return Resolution{}, fmt.Errorf("parse docker compose config output: %w", err)
 	}
 

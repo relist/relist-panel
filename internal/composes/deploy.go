@@ -18,6 +18,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"relist-panel/internal/certificates"
+	"relist-panel/internal/composeconfig"
 	"relist-panel/internal/dockernet"
 	"relist-panel/internal/domains"
 	"relist-panel/internal/policy"
@@ -727,7 +728,9 @@ func (s *Service) prepareImages(ctx context.Context, req RunRequest, build bool,
 			Labels     map[string]string `json:"labels"`
 		} `json:"services"`
 	}
-	if err := json.Unmarshal(raw, &config); err != nil {
+	// The labels are compared with the image's, so they are read as the
+	// container gets them.
+	if err := json.Unmarshal(composeconfig.Unescape(raw), &config); err != nil {
 		return nil, failure(FailureInternal, "could not read compose config", err)
 	}
 	project := config.Name

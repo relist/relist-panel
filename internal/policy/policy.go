@@ -11,11 +11,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+
+	"relist-panel/internal/composeconfig"
 )
 
 // Violation is one reason a config needs approval. Message names the key and
@@ -64,6 +67,10 @@ var harmless = []string{
 	"stop_signal", "storage_opt", "tmpfs", "tty", "ulimits", "user", "working_dir",
 }
 
+// topKeys are the config's own keys that are checked, or hold nothing by
+// themselves.
+var topKeys = []string{"name", "services", "networks", "volumes", "configs", "secrets"}
+
 // checked are service keys allowed with the rules below.
 var checked = []string{
 	"build", "deploy", "networks", "volumes", "volumes_from", "env_file", "label_file", "secrets", "configs", "labels",
@@ -84,6 +91,7 @@ type checker struct {
 	paths      *paths
 	violations []Violation
 	binds      []bindUse
+	followed   map[[2]string]bool // the files an include or extends led to
 }
 
 type bindUse struct {
@@ -96,13 +104,21 @@ func (c *checker) add(service, format string, args ...any) {
 }
 
 // Check answers the config's violations. stored is the Compose's YAML as
-// saved, read only for include and extends, which config merges away.
+// saved, read only for include and extends, which config merges away. The
+// config is unescaped first, so a path with a $ is looked up under the name
+// dockerd opens, and a violation names it that way.
 func Check(config []byte, stored string, r Rules) ([]Violation, error) {
 	var doc map[string]any
-	if err := json.Unmarshal(config, &doc); err != nil {
+	if err := json.Unmarshal(composeconfig.Unescape(config), &doc); err != nil {
 		return nil, fmt.Errorf("read resolved config: %w", err)
 	}
-	c := &checker{rules: r, top: doc, services: map[string]map[string]any{}, paths: newPaths(r)}
+	c := &checker{rules: r, top: doc, services: map[string]map[string]any{}, paths: newPaths(r), followed: map[[2]string]bool{}}
+	for _, key := range slices.Sorted(maps.Keys(doc)) {
+		// A job is a Container too, for one.
+		if !slices.Contains(topKeys, key) && !strings.HasPrefix(key, "x-") && present(doc[key]) {
+			c.add(orTop(""), "%s is not a key the policy knows", key)
+		}
+	}
 	services, _ := doc["services"].(map[string]any)
 	for name, raw := range services {
 		service, _ := raw.(map[string]any)
@@ -388,13 +404,7 @@ func (c *checker) namedVolume(name, key string) {
 func (c *checker) references(name, key string, value any) {
 	top, _ := c.top[key].(map[string]any)
 	for _, entry := range list(value) {
-		ref := ""
-		switch e := entry.(type) {
-		case string:
-			ref = e
-		case map[string]any:
-			ref, _ = e["source"].(string)
-		}
+		ref := referenced(entry)
 		def, _ := top[ref].(map[string]any)
 		if def == nil {
 			continue
@@ -405,7 +415,23 @@ func (c *checker) references(name, key string, value any) {
 		if file, ok := def["file"].(string); ok {
 			c.file(name, strings.TrimSuffix(key, "s")+" "+ref, file)
 		}
+		if !present(def["file"]) && !present(def["content"]) && !present(def["environment"]) && !present(def["external"]) {
+			c.add(name, "%s %s is empty, and Compose would mount the panel's own working directory in its place", strings.TrimSuffix(key, "s"), ref)
+		}
 	}
+}
+
+// referenced is the name of the top-level secret or config an entry of a
+// service uses.
+func referenced(entry any) string {
+	switch e := entry.(type) {
+	case string:
+		return e
+	case map[string]any:
+		ref, _ := e["source"].(string)
+		return ref
+	}
+	return ""
 }
 
 // buildKeys are the build keys the policy knows; the ones that can reach
@@ -426,34 +452,46 @@ func (c *checker) build(name string, value any) {
 			c.add(name, "build %s is not a key the policy knows", key)
 		}
 	}
+	c.buildTemplates(name, build)
 	for _, key := range []string{"cache_from", "cache_to"} {
 		for _, entry := range list(build[key]) {
-			// A local cache reads or writes a path on the Builder's host.
-			if text, _ := entry.(string); strings.Contains(text, "type=local") {
-				c.add(name, "build %s of type local is not allowed", key)
-			}
+			text, _ := entry.(string)
+			c.buildCache(name, key, text)
 		}
 	}
 	context, _ := build["context"].(string)
-	local := context != "" && !remote(context)
-	if local {
-		c.inCompose(name, "build context", context)
+	if context == "" {
+		// Compose fills one in when the YAML has none, so this one is written
+		// and came out empty.
+		c.add(name, "build context is empty, which buildx takes for the panel's own working directory")
 	}
-	if dockerfile, _ := build["dockerfile"].(string); dockerfile != "" && local {
-		if !isAbs(dockerfile) {
-			dockerfile = join(context, dockerfile)
-		}
-		c.inCompose(name, "dockerfile", dockerfile)
+	local := context != "" && !fetched(context)
+	if local {
+		c.contextPath(name, "build context", context)
+	}
+	dockerfile, _ := build["dockerfile"].(string)
+	switch {
+	case local && (dockerfile != "" || !present(build["dockerfile_inline"])):
+		c.dockerfile(name, context, dockerfile)
+	case fetched(context) && dockerfile != "":
+		c.fetchedDockerfile(name, dockerfile)
 	}
 	additional, _ := build["additional_contexts"].(map[string]any)
 	for key, raw := range additional {
 		path, _ := raw.(string)
 		switch {
 		case strings.HasPrefix(path, "oci-layout://"):
-			c.inCompose(name, "additional context "+key, strings.TrimPrefix(path, "oci-layout://"))
-		case strings.HasPrefix(path, "service:"), strings.HasPrefix(path, "target:"), remote(path):
+			// buildx takes the last @ and the last : for a digest and a tag,
+			// so only a path without either is sure to be the one it opens.
+			layout := imageLayout.FindStringSubmatch(path)
+			if layout == nil {
+				c.add(name, "additional context %s %s is not an image layout the policy can read", key, path)
+				continue
+			}
+			c.inCompose(name, "additional context "+key, layout[1])
+		case strings.HasPrefix(path, "service:"), strings.HasPrefix(path, "target:"), strings.HasPrefix(path, "docker-image://"), fetched(path):
 		default:
-			c.inCompose(name, "additional context "+key, path)
+			c.contextPath(name, "additional context "+key, path)
 		}
 	}
 	if build["network"] == "host" {
@@ -474,13 +512,169 @@ func (c *checker) build(name string, value any) {
 	c.traefikLabels(name, "build label", buildLabels, nil)
 	if secrets, ok := build["secrets"]; ok {
 		c.references(name, "secrets", secrets)
+		c.buildSecrets(name, secrets)
 	}
 }
 
-// remote reports whether a build context is fetched rather than read from
-// the host.
-func remote(context string) bool {
-	return strings.Contains(context, "://") || strings.HasPrefix(context, "git@") || strings.HasPrefix(context, "github.com/")
+// dockerfile checks the Dockerfile of a build whose context is a path, and the
+// policy file buildx looks for beside it. That one is no part of the build:
+// buildx reads it in the panel's own Container, through a link too, and tells
+// the lines it cannot parse in the build log.
+func (c *checker) dockerfile(name, context, path string) {
+	named := path != ""
+	if !named {
+		path = "Dockerfile"
+	}
+	if !isAbs(path) {
+		path = join(context, path)
+	} else if !endsInName(path) {
+		// Compose joins the last name to the directory once more, so <dir>/a/
+		// would be <dir>/a/a.
+		c.add(name, "dockerfile %s does not end in the name of a file", path)
+		return
+	}
+	if named {
+		c.inCompose(name, "dockerfile", path)
+	}
+	for _, file := range policyFiles(path) {
+		c.inCompose(name, "build policy", file)
+	}
+}
+
+// imageLayout is the address of an image layout: its directory, a tag and a
+// digest.
+var imageLayout = regexp.MustCompile(`^oci-layout://([^:@]*)(?::\w[\w.-]*)?(?:@sha256:[0-9a-f]{64})?$`)
+
+// fetchedDockerfile checks the Dockerfile of a build whose context buildx
+// fetches. A relative one is in what it fetches; an absolute one, and the
+// policy beside it, buildx opens on the panel's side.
+func (c *checker) fetchedDockerfile(name, path string) {
+	switch {
+	case isAbs(path):
+		c.dockerfile(name, "", path)
+	case slices.Contains(strings.Split(path, "/"), ".."):
+		c.add(name, "dockerfile %s leads out of the fetched build context", path)
+	case strings.Contains(path, "://") && !strings.HasPrefix(path, "https://") && !strings.HasPrefix(path, "http://"):
+		c.add(name, "dockerfile %s is neither a path nor an address the policy knows", path)
+	}
+}
+
+// buildCache checks one entry of cache_from or cache_to: the name of an image,
+// or key=value pairs, their keys in any case. A local cache reads or writes a
+// path on the panel's side; the other types reach a registry or a store.
+// The entry is not shown, since it can hold a store's token.
+func (c *checker) buildCache(name, key, entry string) {
+	if hasTemplate(entry) {
+		return // refused already
+	}
+	if strings.ContainsAny(entry, "\"\r\n") {
+		// buildx reads the pairs as CSV, where a quote can hide a key.
+		c.add(name, "build %s has a quote or a line break in it, which the policy cannot read", key)
+		return
+	}
+	if !strings.ContainsAny(entry, ",=") {
+		return
+	}
+	known := false
+	for _, pair := range strings.Split(entry, ",") {
+		field, value, _ := strings.Cut(pair, "=")
+		if !strings.EqualFold(strings.TrimSpace(field), "type") {
+			continue
+		}
+		if value == "local" {
+			c.add(name, "build %s of type local is not allowed", key)
+			return
+		}
+		if known = slices.Contains([]string{"registry", "inline", "gha", "s3", "azblob"}, value); !known {
+			break
+		}
+	}
+	if !known {
+		c.add(name, "build %s is of a type the policy does not know", key)
+	}
+}
+
+// buildSecrets refuses a secret that names another file than the one checked.
+// Compose hands it to buildx as the text id=<target>,type=file,src=<file>,
+// which buildx reads as CSV: a comma or a quote in there can add a src, and
+// the last one counts. As in buildTemplates, a ${ in there is an expression.
+func (c *checker) buildSecrets(name string, secrets any) {
+	top, _ := c.top["secrets"].(map[string]any)
+	for _, entry := range list(secrets) {
+		ref := referenced(entry)
+		def, _ := top[ref].(map[string]any)
+		file, _ := def["file"].(string)
+		use, _ := entry.(map[string]any)
+		target, _ := use["target"].(string)
+		switch {
+		case hasTemplate(file):
+			c.add(name, "build secret %s has a ${ or %%{ in it, which buildx would replace", ref)
+		case renamed(file):
+			c.add(name, "build secret %s has a character in its name that buildx would replace", ref)
+		case strings.ContainsAny(file+target, ",\"\r\n"):
+			c.add(name, "build secret %s has a comma, a quote or a line break in its file or target", ref)
+		}
+	}
+}
+
+// buildTemplates refuses what buildx would work out by itself. It reads what
+// Compose hands it as HCL, where ${...} and %{...} are expressions, so a path
+// with one is not the path checked here. In args and dockerfile_inline Compose
+// escapes the ${, and nothing in them is checked.
+func (c *checker) buildTemplates(name string, build map[string]any) {
+	parts := map[string]any{"image": c.services[name]["image"]}
+	for key, value := range build {
+		if key != "args" && key != "dockerfile_inline" {
+			parts["build "+key] = value
+		}
+	}
+	for part, value := range parts {
+		if hasTemplate(value) {
+			c.add(name, "%s has a ${ or %%{ in it, which buildx would replace", part)
+		}
+	}
+}
+
+// hasTemplate reports whether a string anywhere in value, a map's keys
+// included, holds an HCL expression.
+func hasTemplate(value any) bool {
+	switch v := value.(type) {
+	case string:
+		return strings.Contains(v, "${") || strings.Contains(v, "%{")
+	case []any:
+		return slices.ContainsFunc(v, hasTemplate)
+	case map[string]any:
+		for key, item := range v {
+			if hasTemplate(key) || hasTemplate(item) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// fetched reports whether buildx fetches a context from an address. It does
+// so for these spellings only. One it cannot read as an address after all it
+// takes for a path in the panel's working directory, where nothing has such a
+// name, so only a .. could lead anywhere from there.
+func fetched(context string) bool {
+	if slices.Contains(strings.Split(context, "/"), "..") {
+		return false
+	}
+	return slices.ContainsFunc([]string{"https://", "http://", "git://", "ssh://", "git@", "github.com/"}, func(prefix string) bool {
+		return strings.HasPrefix(context, prefix)
+	})
+}
+
+// contextPath checks a build context that buildx opens as a directory. One
+// with :// in it Compose and buildx each read in their own way (cwd:///etc is
+// /etc, and next to /a://b a Dockerfile's path stays as written).
+func (c *checker) contextPath(name, what, path string) {
+	if strings.Contains(path, "://") {
+		c.add(name, "%s %s is neither a path nor an address the policy knows", what, path)
+		return
+	}
+	c.inCompose(name, what, path)
 }
 
 // present reports whether a value is set to something.
