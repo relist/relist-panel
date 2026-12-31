@@ -59,6 +59,11 @@ func Load() (Config, error) {
 	if dataDir == "" {
 		dataDir = defaultDataDir
 	}
+	// The docker CLI is given paths in it and runs in a directory of its own.
+	dataDir, err = filepath.Abs(dataDir)
+	if err != nil {
+		return Config{}, fmt.Errorf("RELIST_DATA_DIR: %w", err)
+	}
 
 	install := InstallSettings{
 		Domain:    os.Getenv("RELIST_DOMAIN"),

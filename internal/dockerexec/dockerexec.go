@@ -214,6 +214,11 @@ func (Runner) Logs(ctx context.Context, req composes.RunRequest) (string, error)
 var command = func(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "docker", args...)
 	cmd.Env = cliEnv(os.Environ())
+	dir, err := emptyDir()
+	if err != nil {
+		cmd.Err = err // Run and Start return it
+	}
+	cmd.Dir = dir
 	return cmd
 }
 

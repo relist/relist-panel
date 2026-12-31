@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	"relist-panel/internal/policy"
@@ -39,6 +40,21 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if cfg.DatabasePath() != "/tmp/relist-panel-test/panel.db" {
 		t.Fatalf("DatabasePath() = %q", cfg.DatabasePath())
+	}
+}
+
+// The docker CLI runs in a directory of its own, so a path it is given must not
+// depend on the panel's.
+func TestLoadMakesTheDataDirectoryAbsolute(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("RELIST_DATA_DIR", "./data")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if want := filepath.Join(dir, "data"); cfg.DataDir != want {
+		t.Fatalf("DataDir = %q, want %q", cfg.DataDir, want)
 	}
 }
 
