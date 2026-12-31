@@ -1,10 +1,11 @@
-import { Flex, Input, Segmented, Space, Tag, Typography } from 'antd';
+import { Flex, Input, Segmented, Space } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 
 import { readHealth, validWebPath, webCheckCommand, writeHealth, type Health, type HealthTiming } from '../../../data/compose-simple/health';
-import type { SectionProps } from '../SimpleEditor';
+import { CODE_FONT_STACK } from '../../../app/theme';
+import { ReadOnlyNote, SettingRow, TextButton } from '../../compose/SettingRow';
+import type { SectionProps } from '../types';
 import { CommitNumber } from './CommitNumber';
-import { ReadOnlyNote, SectionBlock } from './SectionBlock';
 
 type Mode = Health['kind'];
 type Row = { mode: Mode; port: number | null; path: string; command: string; timing: HealthTiming };
@@ -37,6 +38,21 @@ function build(row: Row): Health | null {
 
 const whole = (value: number | null) => (value === null ? null : Math.round(value));
 
+/** What Docker does when the file does not say. */
+const DEFAULTS = { interval: 30, retries: 3, startPeriod: 0 };
+
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+function timingWords(timing: HealthTiming): string {
+  const interval = timing.interval ?? DEFAULTS.interval;
+  const start = timing.startPeriod ?? DEFAULTS.startPeriod;
+  return [
+    `Every ${interval === 1 ? 'second' : `${interval} seconds`}.`,
+    `Unhealthy after ${count(timing.retries ?? DEFAULTS.retries, 'failure')}.`,
+    ...(start > 0 ? [`Starts counting after ${count(start, 'second')}.`] : []),
+  ].join(' ');
+}
+
 function Timing({ onCommit, timing }: { onCommit(timing: HealthTiming): void; timing: HealthTiming }) {
   return (
     <Flex align="center" gap={8} wrap>
@@ -45,30 +61,37 @@ function Timing({ onCommit, timing }: { onCommit(timing: HealthTiming): void; ti
         aria-label="Interval seconds"
         min={1}
         onCommit={(value) => onCommit({ ...timing, interval: whole(value) })}
+        placeholder={String(DEFAULTS.interval)}
         precision={0}
+        style={{ width: 72 }}
         value={timing.interval}
       />
-      <span>s · unhealthy after</span>
+      <span>seconds, unhealthy after</span>
       <CommitNumber
         aria-label="Retries"
         min={1}
         onCommit={(value) => onCommit({ ...timing, retries: whole(value) })}
+        placeholder={String(DEFAULTS.retries)}
         precision={0}
+        style={{ width: 64 }}
         value={timing.retries}
       />
-      <span>failures · allow</span>
+      <span>failures, starts counting after</span>
       <CommitNumber
         aria-label="Start period seconds"
         min={0}
         onCommit={(value) => onCommit({ ...timing, startPeriod: whole(value) })}
+        placeholder={String(DEFAULTS.startPeriod)}
         precision={0}
+        style={{ width: 72 }}
         value={timing.startPeriod}
       />
-      <span>s to start</span>
+      <span>seconds</span>
     </Flex>
   );
 }
 
+/** How Docker checks that the Service works. */
 export function HealthSection({
   apply,
   doc,
@@ -99,19 +122,15 @@ export function HealthSection({
   // Leaving the Service drops a pending bad value with it.
   useEffect(() => () => invalidRef.current('health', false), []);
 
-  const meta = (
-    <>
-      {zeroDowntimeOn && <Tag color="blue">Required: Zero-downtime deploy is on</Tag>}
-      {health && <Typography.Text type="secondary">{`Last check: ${health}`}</Typography.Text>}
-    </>
-  );
+  const [timingOpen, setTimingOpen] = useState(false);
+  const required = zeroDowntimeOn ? 'Zero-downtime deploy is on and needs a health check, so it cannot be Off. ' : '';
+  const failed = health === 'unhealthy' ? 'The last check failed. ' : '';
 
   if (read.kind === 'readOnly' || current === null) {
     return (
-      <SectionBlock title="Health check">
+      <SettingRow label="Health check" note={required + failed}>
         <ReadOnlyNote at={{ key: 'healthcheck', service }} onOpenYaml={onOpenYaml} reason={read.kind === 'readOnly' ? read.reason : ''} />
-        {meta}
-      </SectionBlock>
+      </SettingRow>
     );
   }
 
@@ -154,61 +173,73 @@ export function HealthSection({
   };
 
   return (
-    <SectionBlock title="Health check">
-      <Flex align="center" gap={8} wrap>
+    <SettingRow
+      error={portBad ? 'A port is a whole number from 1 to 65535' : pathBad ? pathError(row.path) : undefined}
+      label="Health check"
+      note={
+        row.mode === 'off' ? (
+          // The image can bring a check of its own.
+          required + failed
+        ) : (
+          <>
+            {required}
+            {failed}
+            {timingOpen ? 'Empty fields take what Docker does by itself. ' : `${timingWords(row.timing)} `}
+            <TextButton onClick={() => setTimingOpen((open) => !open)}>{timingOpen ? 'Hide timing' : 'Change timing'}</TextButton>
+            {row.mode === 'web' && <div>Docker runs this inside the container, so the image needs wget or curl.</div>}
+          </>
+        )
+      }
+    >
+      <Flex gap={8} wrap>
         <Segmented
+          aria-label="Health check"
           name={`health-${service}`}
           onChange={(value) => changeMode(value as Mode)}
           options={[
-            { disabled: zeroDowntimeOn, label: 'Off', value: 'off' },
+            { disabled: zeroDowntimeOn, label: 'Off', tooltip: required || undefined, value: 'off' },
             { label: 'Web address', value: 'web' },
             { label: 'Command', value: 'command' },
           ]}
           value={row.mode}
         />
-        {meta}
-      </Flex>
-      {row.mode === 'web' && (
-        <Space.Compact>
-          <Space.Addon>http://localhost:</Space.Addon>
-          {/* No min or max: a port out of range is flagged, not silently clamped. */}
-          <CommitNumber
-            aria-label="Port"
-            controls={false}
-            onCommit={(port) => write({ ...row, port })}
-            status={portBad ? 'error' : undefined}
-            style={{ width: 90 }}
-            value={row.port}
-          />
+        {row.mode === 'web' && (
+          <Space.Compact style={{ flex: '1 1 260px' }}>
+            <Space.Addon>http://localhost:</Space.Addon>
+            {/* No min or max: a port out of range is flagged, not silently clamped. */}
+            <CommitNumber
+              aria-label="Port"
+              controls={false}
+              onCommit={(port) => write({ ...row, port })}
+              placeholder="80"
+              status={portBad ? 'error' : undefined}
+              style={{ flex: 'none', width: 72 }}
+              value={row.port}
+            />
+            <Input
+              aria-label="Path"
+              onBlur={settle}
+              onChange={(event) => type({ path: event.target.value })}
+              onPressEnter={settle}
+              placeholder="/health"
+              status={pathBad ? 'error' : undefined}
+              value={row.path}
+            />
+          </Space.Compact>
+        )}
+        {row.mode === 'command' && (
           <Input
-            aria-label="Path"
+            aria-label="Command"
             onBlur={settle}
-            onChange={(event) => type({ path: event.target.value })}
+            onChange={(event) => type({ command: event.target.value })}
             onPressEnter={settle}
-            placeholder="/health"
-            status={pathBad ? 'error' : undefined}
-            value={row.path}
+            placeholder="pg_isready -U postgres"
+            style={{ flex: '1 1 260px', fontFamily: CODE_FONT_STACK, fontSize: 12, minHeight: 32 }}
+            value={row.command}
           />
-        </Space.Compact>
-      )}
-      {portBad && <Typography.Text type="danger">A port is a whole number from 1 to 65535</Typography.Text>}
-      {pathBad && <Typography.Text type="danger">{pathError(row.path)}</Typography.Text>}
-      {row.mode === 'command' && (
-        <Input
-          aria-label="Command"
-          onBlur={settle}
-          onChange={(event) => type({ command: event.target.value })}
-          onPressEnter={settle}
-          placeholder="pg_isready -U postgres"
-          value={row.command}
-        />
-      )}
-      {row.mode !== 'off' && (
-        <>
-          <Timing onCommit={(timing) => write({ ...row, timing })} timing={row.timing} />
-          <Typography.Text type="secondary">Docker runs this inside the container, so the image needs wget or curl.</Typography.Text>
-        </>
-      )}
-    </SectionBlock>
+        )}
+      </Flex>
+      {row.mode !== 'off' && timingOpen && <Timing onCommit={(timing) => write({ ...row, timing })} timing={row.timing} />}
+    </SettingRow>
   );
 }

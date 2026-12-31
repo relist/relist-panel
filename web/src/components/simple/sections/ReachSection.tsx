@@ -1,168 +1,122 @@
-import { CheckCircleFilled } from '@ant-design/icons';
-import { Button, Flex, Radio, theme, Typography } from 'antd';
-import type { ReactNode } from 'react';
+import { Segmented, Typography } from 'antd';
 
+import { CODE_FONT_STACK } from '../../../app/theme';
 import { readableAlias } from '../../../data/compose-simple/alias';
 import { readReach, writeReach, type Reach } from '../../../data/compose-simple/reach';
+import { offDomainsNote, reachView } from '../../../data/compose-simple/reach-view';
 import type { Domain } from '../../../data/types';
-import type { SectionProps } from '../SimpleEditor';
-import { ReadOnlyNote, SectionBlock } from './SectionBlock';
+import { domainAddress, domainUrl } from '../../../pages/domains-view';
+import { ReadOnlyNote, SettingRow, TextButton } from '../../compose/SettingRow';
+import type { SectionProps } from '../types';
 
-/** One card of the group: an outlined radio with its title and one line under it; the chosen one is outlined in the primary color. */
-function ReachCard({ checked, children, disabled, title, value }: { checked: boolean; children: ReactNode; disabled: boolean; title: string; value: Reach }) {
-  const { token } = theme.useToken();
-  return (
-    <Radio
-      disabled={disabled}
-      styles={{
-        icon: { alignSelf: 'flex-start', marginTop: token.marginXXS },
-        root: {
-          alignItems: 'flex-start',
-          borderColor: checked ? token.colorPrimary : token.colorBorder,
-          borderRadius: token.borderRadiusLG,
-          borderStyle: token.lineType,
-          borderWidth: token.lineWidth,
-          marginInlineEnd: 0,
-          padding: `${token.paddingSM}px ${token.padding}px`,
-        },
-      }}
-      value={value}
-    >
-      <Flex gap={2} vertical>
-        <span>{title}</span>
-        {children}
-      </Flex>
-    </Radio>
-  );
-}
+export const REACH_LABEL: Record<Reach, string> = {
+  compose: 'This Compose',
+  others: 'Other Composes',
+  internet: 'The internet',
+};
 
-/** A card that is not a choice: a Domain already gives the Service this reach, so it shows a check mark in place of a radio. */
-function IncludedCard({ children, title }: { children: ReactNode; title: string }) {
-  const { token } = theme.useToken();
-  return (
-    <div
-      aria-label={title}
-      role="group"
-      style={{
-        alignItems: 'flex-start',
-        background: token.colorFillQuaternary,
-        border: `${token.lineWidth}px ${token.lineType} ${token.colorBorder}`,
-        borderRadius: token.borderRadiusLG,
-        display: 'flex',
-        // Radio.Group sets font-size 0 to drop the gaps between its radios; this card is not a radio.
-        fontSize: token.fontSize,
-        gap: token.marginXS,
-        lineHeight: token.lineHeight,
-        padding: `${token.paddingSM}px ${token.padding}px`,
-      }}
-    >
-      <CheckCircleFilled style={{ color: token.colorTextTertiary, marginTop: token.marginXXS }} />
-      <Flex gap={2} vertical>
-        <span>{title}</span>
-        {children}
-      </Flex>
-    </div>
-  );
-}
+const LABEL = 'Who can reach it';
+
+/** The Domains of the Compose, which decide this row together with the file. */
+export type DomainsState = 'failed' | 'loading' | 'ready';
 
 export function ReachSection({
   apply,
   doc,
-  domainsLoading = false,
-  enabledDomains,
+  domains,
+  domainsState = 'ready',
   names,
   onOpenDomains,
   onOpenYaml,
+  onReloadDomains,
   service,
 }: Pick<SectionProps, 'apply' | 'doc' | 'onOpenYaml' | 'service'> & {
+  /** Every Domain of this Service, also the ones that are off. */
+  domains: Domain[];
   /** Until the Domains are known, nothing here may change. */
-  domainsLoading?: boolean;
-  enabledDomains: Domain[];
+  domainsState?: DomainsState;
   names: { compose: string; environment: string; project: string };
   onOpenDomains(): void;
+  onReloadDomains?(): void;
 }) {
-  const reach = readReach(doc, service, new Set(enabledDomains.length > 0 ? [service] : []));
+  const enabled = domains.filter((domain) => domain.enabled);
+  const reach = readReach(doc, service, new Set(enabled.length > 0 ? [service] : []));
   if (reach.kind === 'readOnly') {
     return (
-      <SectionBlock title="Who can reach it">
+      <SettingRow label={LABEL}>
         <ReadOnlyNote at={{ key: 'networks', service }} onOpenYaml={onOpenYaml} reason={reach.reason} />
-      </SectionBlock>
+      </SettingRow>
     );
   }
-  const value = reach.value;
-  const internet = value === 'internet';
-  const included = `Included, since ${service} has a Domain.`;
+  const view = reachView(reach.value, domains);
   const alias = readableAlias({ ...names, service });
-  const aliasText = alias.ok ? (
-    <Typography.Text code copyable>
-      {alias.alias}
-    </Typography.Text>
+
+  const aliasLine = alias.ok ? (
+    <div>
+      Other Composes call it{' '}
+      <Typography.Text copyable={{ tooltips: ['Copy the name', 'Copied'] }} style={{ color: 'inherit', fontFamily: CODE_FONT_STACK, fontSize: 12 }}>
+        {alias.alias}
+      </Typography.Text>
+    </div>
   ) : (
-    <Typography.Text type="secondary">{`No readable alias: ${alias.problem}`}</Typography.Text>
+    <div>{`No readable name for other Composes: ${alias.problem}`}</div>
   );
 
   return (
-    <SectionBlock title="Who can reach it">
-      <Radio.Group
-        aria-label="Who can reach it"
-        name={`reach-${service}`}
-        onChange={(event) => {
-          const next = event.target.value as Reach;
-          if (next === 'internet') {
-            if (enabledDomains.length === 0) onOpenDomains();
-            return;
-          }
-          apply((d) => writeReach(d, service, next));
-        }}
-        orientation="vertical"
-        value={value}
-      >
-        {internet ? (
-          <>
-            <IncludedCard title="Only this Compose">
-              <Typography.Text type="secondary">{included}</Typography.Text>
-            </IncludedCard>
-            <IncludedCard title="Other Composes">
-              <Typography.Text type="secondary">{`${included} Other Composes call it:`}</Typography.Text>
-              {aliasText}
-            </IncludedCard>
-          </>
-        ) : (
-          <>
-            <ReachCard checked={value === 'compose'} disabled={domainsLoading} title="Only this Compose" value="compose">
-              <Typography.Text type="secondary">Its other Services reach it by name.</Typography.Text>
-            </ReachCard>
-            <ReachCard checked={value === 'others'} disabled={domainsLoading} title="Other Composes" value="others">
-              <Typography.Text type="secondary">Services in other Composes reach it by its readable alias.</Typography.Text>
-              {aliasText}
-            </ReachCard>
-          </>
-        )}
-        <ReachCard checked={internet} disabled={domainsLoading} title="The internet" value="internet">
-          {internet ? (
-            <Flex gap={8} vertical>
-              {enabledDomains.map((domain) => (
-                <Typography.Text key={domain.id}>{`${domain.host} → ${domain.port}`}</Typography.Text>
-              ))}
-              <Typography.Text type="secondary">This Compose and other Composes can reach it too.</Typography.Text>
-              <Button onClick={onOpenDomains} size="small" style={{ alignSelf: 'flex-start' }} type="link">
-                Manage in Domains
-              </Button>
-            </Flex>
-          ) : (
-            <Typography.Text type="secondary">Through a Domain you add in Domains.</Typography.Text>
+    <SettingRow
+      label={LABEL}
+      note={
+        <>
+          {view.value === 'compose' && (
+            <>
+              The other Services here call it <span style={{ fontFamily: CODE_FONT_STACK, fontSize: 12 }}>{service}</span>
+            </>
           )}
-        </ReachCard>
-      </Radio.Group>
-      {internet && (
-        <Typography.Text type="secondary">
-          {`To limit who can reach ${service}, turn its Domain off in `}
-          <Button onClick={onOpenDomains} size="small" style={{ padding: 0, height: 'auto' }} type="link">
-            Domains
-          </Button>
-          .
-        </Typography.Text>
-      )}
-    </SectionBlock>
+          {enabled.map((domain) => (
+            <div key={domain.id}>
+              <a href={domainUrl(domain)} rel="noreferrer" target="_blank">
+                {domain.path === '/' ? domain.host : domainAddress(domain)}
+              </a>{' '}
+              {`goes to port ${domain.port}. `}
+              <TextButton onClick={onOpenDomains}>Change in Domains</TextButton>
+            </div>
+          ))}
+          {view.offOnly && (
+            <div>
+              {`${offDomainsNote(view.offOnly)} `}
+              <TextButton onClick={onOpenDomains}>Open Domains</TextButton>
+            </div>
+          )}
+          {view.value !== 'compose' && aliasLine}
+          {domainsState === 'failed' && (
+            <div>
+              Its Domains could not be read, and they decide this too. {onReloadDomains && <TextButton onClick={onReloadDomains}>Try again</TextButton>}
+            </div>
+          )}
+        </>
+      }
+    >
+      <div className="rp-setting-switch">
+        <Segmented<Reach>
+          aria-label={LABEL}
+          disabled={domainsState !== 'ready'}
+          name={`reach-${service}`}
+          onChange={(next) => {
+            if (next === 'internet') {
+              if (enabled.length === 0) onOpenDomains();
+              return;
+            }
+            apply((d) => writeReach(d, service, next));
+          }}
+          options={(['compose', 'others', 'internet'] as const).map((value) => ({
+            disabled: view.disabled[value] !== undefined,
+            label: REACH_LABEL[value],
+            tooltip: view.disabled[value],
+            value,
+          }))}
+          value={view.value}
+        />
+      </div>
+    </SettingRow>
   );
 }

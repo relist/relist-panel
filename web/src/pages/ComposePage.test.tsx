@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { App, ConfigProvider } from 'antd';
 import { useEffect } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
+import { SWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { paths } from '../app/paths';
@@ -95,14 +96,17 @@ function renderPage(composeId = 7, tab?: string) {
   ], { initialEntries: [paths.compose(1, 2, composeId, tab)] });
   // Without motion a closed Modal leaves the DOM at once; jsdom never ends the animation.
   render(
-    <ConfigProvider theme={{ token: { motion: false } }}>
-      <App>
-        <PanelProvider>
-          <LoadProjectTree />
-          <RouterProvider router={router} />
-        </PanelProvider>
-      </App>
-    </ConfigProvider>,
+    // A cache of its own: what one test's Compose 7 answered is not the next one's.
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <App>
+          <PanelProvider>
+            <LoadProjectTree />
+            <RouterProvider router={router} />
+          </PanelProvider>
+        </App>
+      </ConfigProvider>
+    </SWRConfig>,
   );
   return router;
 }
@@ -158,18 +162,18 @@ describe('Compose Source loading', () => {
   });
 });
 
-describe('Source card key warning', () => {
+describe('Source key warning', () => {
   it('warns when a git Source has no SSH key', async () => {
     vi.spyOn(api, 'getSource').mockResolvedValue({ ...source, sshKey: null });
     renderPage();
-    expect(await screen.findByText('No SSH key — choose one before deploying.')).toBeTruthy();
+    expect(await screen.findByText('No SSH key. Choose one before deploying.')).toBeTruthy();
   });
 
   it('shows no warning when the Source has a key', async () => {
     vi.spyOn(api, 'getSource').mockResolvedValue(source);
     renderPage();
     await screen.findByText(/acme\/old/);
-    expect(screen.queryByText('No SSH key — choose one before deploying.')).toBeNull();
+    expect(screen.queryByText('No SSH key. Choose one before deploying.')).toBeNull();
   });
 });
 
@@ -407,7 +411,6 @@ describe('Roles on the Compose page', () => {
     expect(await screen.findByText('You can view this Compose. Changing it needs the Editor role.')).toBeTruthy();
     await waitFor(() => expect((screen.getByRole('button', { name: /Deploy$/ }) as HTMLButtonElement).disabled).toBe(true));
     expect((screen.getByRole('button', { name: 'More deploy options' }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole('button', { name: /Deploy now/ }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
     expect(screen.getByRole('tab', { name: /Terminal/ }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('tab', { name: /Volumes/ }).getAttribute('aria-disabled')).toBe('true');
@@ -453,7 +456,6 @@ describe('Roles on the Compose page', () => {
     await screen.findByRole('button', { name: /Waiting for approval/ });
     expect((screen.getByRole('button', { name: /Waiting for approval/ }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'More deploy options' }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole('button', { name: /Deploy now/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 
@@ -468,13 +470,15 @@ describe('Editor mode', () => {
     renderPage();
     const simple = await screen.findByRole('radio', { name: 'Simple' });
     expect((simple as HTMLInputElement).checked).toBe(true);
-    expect(await screen.findByText('Services · 1')).toBeTruthy();
+    expect(await screen.findByRole('group', { name: 'Runs' })).toBeTruthy();
     await user.click(screen.getByText('YAML'));
     expect(localStorage.getItem('relist.composeEditorMode')).toBe('yaml');
-    expect(screen.queryByText('Services · 1')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Runs' })).toBeNull();
+    // The Services stay beside the file.
+    expect(screen.getByText('1 Service')).toBeTruthy();
   });
 
-  it('opens a key from More in YAML on its line', async () => {
+  it('opens a key only YAML mode shows on its line', async () => {
     vi.spyOn(api, 'getSource').mockResolvedValue(null);
     vi.spyOn(api, 'effectiveVariables').mockResolvedValue([]);
     vi.mocked(api.listComposes).mockResolvedValue([
@@ -485,8 +489,7 @@ describe('Editor mode', () => {
     const setPosition = vi.spyOn(yamlEditor.editor, 'setPosition');
     const user = userEvent.setup();
     renderPage();
-    await user.click(await screen.findByText('1 settings only YAML mode shows'));
-    await user.click(screen.getByRole('button', { name: 'Open in YAML' }));
+    await user.click(await screen.findByRole('button', { name: 'Open command in YAML' }));
     expect(await screen.findByTestId('yaml-editor')).toBeTruthy();
     expect(reveal).toHaveBeenCalledWith(4);
     expect(setPosition).toHaveBeenCalledWith({ column: 1, lineNumber: 4 });
@@ -523,7 +526,7 @@ describe('Editor mode', () => {
     await screen.findByRole('heading', { name: 'Compose 7' });
     expect(await screen.findByTestId('yaml-editor')).toBeTruthy();
     expect(yamlEditor.props?.readOnly).toBe(true);
-    expect(screen.queryByText('Services · 1')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Runs' })).toBeNull();
     expect(screen.queryByRole('radio', { name: 'Simple' })).toBeNull();
   });
 
@@ -552,19 +555,24 @@ describe('What the Services are doing', () => {
 
   beforeEach(() => { vi.spyOn(api, 'getSource').mockResolvedValue(null); });
 
-  it('names a stopped Service in the header and the Status card, and opens its logs', async () => {
+  it('names a stopped Service in the header and the list, says why, and opens its logs', async () => {
     vi.mocked(api.listComposes).mockResolvedValue([deployed([onHost('api'), ended(1)])]);
     vi.spyOn(api, 'logs').mockResolvedValue({ logs: 'api-1       | listening\nimporter-1  | FATAL: LEDGER_URL is not set' });
     const user = userEvent.setup();
     const router = renderPage();
     expect((await screen.findAllByText('1/2 · importer stopped')).length).toBeGreaterThan(0);
-    expect(screen.getByText('Stopped')).toBeTruthy();
-    expect(screen.getByText('importer has stopped with exit code 1')).toBeTruthy();
+    // The first Service is selected, and it is fine.
+    expect(screen.queryByRole('button', { name: 'Open logs' })).toBeNull();
+    await user.click(screen.getByRole('menuitem', { name: /importer/ }));
+    expect(screen.getByRole('heading', { name: 'importer' })).toBeTruthy();
+    expect(screen.getByText('Stopped, exit code 1')).toBeTruthy();
+    expect(await screen.findByText('FATAL: LEDGER_URL is not set')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Open logs' }));
     expect(router.state.location.pathname).toBe(paths.compose(1, 2, 7, 'logs'));
-    expect(await screen.findByText(/LEDGER_URL is not set/)).toBeTruthy();
-    expect(screen.queryByText(/listening/)).toBeNull();
+    const logs = within(await screen.findByRole('tabpanel', { name: 'Logs' }));
+    expect(await logs.findByText(/LEDGER_URL is not set/)).toBeTruthy();
+    expect(logs.queryByText(/listening/)).toBeNull();
   });
 
   it('is content with a migration that ended without an error', async () => {

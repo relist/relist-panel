@@ -1,35 +1,36 @@
-import { Button, Flex, Select, Space, Typography } from 'antd';
-import { useState } from 'react';
+import { Flex, Select, Typography } from 'antd';
+import { useState, type ReactNode } from 'react';
 
 import { readResources, writeCpus, writeMemory, writeStopGrace, type Field } from '../../../data/compose-simple/resources';
 import type { Memory } from '../../../data/compose-simple/units';
-import type { SectionProps } from '../SimpleEditor';
+import { SettingRow, TextButton, Word } from '../../compose/SettingRow';
+import type { SectionProps } from '../types';
 import { CommitNumber } from './CommitNumber';
-import { SectionBlock } from './SectionBlock';
 
-function Labeled({ children, label }: { children: React.ReactNode; label: string }) {
+type Props = Omit<SectionProps, 'onInvalid'>;
+
+/** A value the form cannot represent, as the file has it, and the way to it. */
+function RawField({ onOpenYaml, raw }: { onOpenYaml(): void; raw: string }) {
   return (
-    <Flex gap={4} vertical>
-      <Typography.Text type="secondary">{label}</Typography.Text>
-      {children}
-    </Flex>
+    <>
+      <Typography.Text code>{raw}</Typography.Text>
+      <TextButton onClick={onOpenYaml}>Edit in YAML</TextButton>
+    </>
   );
 }
 
-function RawField({ onOpenYaml, raw }: { onOpenYaml(): void; raw: string }) {
+function Group({ children }: { children: ReactNode }) {
   return (
-    <Flex align="center" gap={4}>
-      <Typography.Text code>{raw}</Typography.Text>
-      <Button onClick={onOpenYaml} size="small" type="link">
-        Edit in YAML
-      </Button>
+    <Flex align="center" gap={8} style={{ minHeight: 32 }} wrap>
+      {children}
     </Flex>
   );
 }
 
 const valueOf = <T,>(field: Field<T>): T | null => (field.kind === 'editable' ? field.value : null);
 
-export function ResourcesSection({ apply, doc, onOpenYaml, service }: SectionProps) {
+/** The most memory and CPU the Service may take. */
+export function LimitsSection({ apply, doc, onOpenYaml, service }: Props) {
   const resources = readResources(doc, service);
   const memory = valueOf(resources.memory);
   // With no amount yet, the unit is only what the Select shows.
@@ -39,18 +40,21 @@ export function ResourcesSection({ apply, doc, onOpenYaml, service }: SectionPro
   const open = (key: string, where: 'service' | 'deploy') => () => onOpenYaml({ key: where === 'deploy' ? 'deploy' : key, service });
 
   return (
-    <SectionBlock title="Resources">
-      <Flex gap={16} wrap>
-        <Labeled label="Memory limit">
+    <SettingRow label="Limits">
+      <Flex gap="8px 24px" wrap>
+        <Group>
+          <Word>Memory</Word>
           {resources.memory.kind === 'readOnly' ? (
             <RawField onOpenYaml={open('mem_limit', resources.where.memory)} raw={resources.memory.raw} />
           ) : (
-            <Space.Compact>
+            <>
               <CommitNumber
                 aria-label="Memory"
                 min={1}
                 onCommit={(value) => apply((d) => writeMemory(d, service, value === null ? null : { amount: Math.round(value), unit: shownUnit }))}
+                placeholder="No limit"
                 precision={0}
+                style={{ width: 88 }}
                 value={memory?.amount ?? null}
               />
               <Select
@@ -63,44 +67,61 @@ export function ResourcesSection({ apply, doc, onOpenYaml, service }: SectionPro
                   { label: 'MB', value: 'MB' },
                   { label: 'GB', value: 'GB' },
                 ]}
+                style={{ width: 72 }}
                 value={shownUnit}
               />
-            </Space.Compact>
+            </>
           )}
-        </Labeled>
-        <Labeled label="CPU limit">
+        </Group>
+        <Group>
+          <Word>CPU</Word>
           {resources.cpus.kind === 'readOnly' ? (
             <RawField onOpenYaml={open('cpus', resources.where.cpus)} raw={resources.cpus.raw} />
           ) : (
-            <Space.Compact>
+            <>
               <CommitNumber
                 aria-label="CPUs"
                 min={0.01}
                 onCommit={(value) => apply((d) => writeCpus(d, service, value))}
+                placeholder="No limit"
                 step={0.25}
+                style={{ width: 88 }}
                 value={valueOf(resources.cpus)}
               />
-              <Space.Addon>cores</Space.Addon>
-            </Space.Compact>
+              <Word>cores</Word>
+            </>
           )}
-        </Labeled>
-        <Labeled label="Time to stop">
-          {resources.stopGrace.kind === 'readOnly' ? (
-            <RawField onOpenYaml={open('stop_grace_period', resources.where.stopGrace)} raw={resources.stopGrace.raw} />
-          ) : (
-            <Space.Compact>
-              <CommitNumber
-                aria-label="Time to stop"
-                min={1}
-                onCommit={(value) => apply((d) => writeStopGrace(d, service, value === null ? null : Math.round(value)))}
-                precision={0}
-                value={valueOf(resources.stopGrace)}
-              />
-              <Space.Addon>seconds</Space.Addon>
-            </Space.Compact>
-          )}
-        </Labeled>
+        </Group>
       </Flex>
-    </SectionBlock>
+    </SettingRow>
+  );
+}
+
+/** How long Docker waits after it asks the Service to stop. */
+export function StoppingSection({ apply, doc, onOpenYaml, service }: Props) {
+  const { stopGrace } = readResources(doc, service);
+  return (
+    <SettingRow label="When stopping it">
+      <Group>
+        {stopGrace.kind === 'readOnly' ? (
+          <RawField onOpenYaml={() => onOpenYaml({ key: 'stop_grace_period', service })} raw={stopGrace.raw} />
+        ) : (
+          <>
+            <span>Wait</span>
+            <CommitNumber
+              aria-label="Seconds to wait"
+              min={1}
+              onCommit={(value) => apply((d) => writeStopGrace(d, service, value === null ? null : Math.round(value)))}
+              // What Docker does when the file does not say.
+              placeholder="10"
+              precision={0}
+              style={{ width: 64 }}
+              value={valueOf(stopGrace)}
+            />
+            <span>seconds, then force it to stop</span>
+          </>
+        )}
+      </Group>
+    </SettingRow>
   );
 }

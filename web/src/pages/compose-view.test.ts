@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ComposeVolumes } from '../data/types';
-import { activeComposeTab, composeDeployIdentity, internalHostnamePattern, composeLinkIsStale, deployLabel, deploySteps, filterLogLines, freshDeployView, hasUnsavedChanges, logServiceOptions } from './compose-view';
+import { activeComposeTab, composeDeployIdentity, internalHostnamePattern, composeLinkIsStale, deployLabel, deploySteps, filterLogLines, freshDeployView, hasUnsavedChanges, lastLogLine, logServiceOptions } from './compose-view';
 
 describe('composeDeployIdentity', () => {
   it('uses the API identity including the configured absolute directory for new Composes', () => {
@@ -205,5 +205,19 @@ describe('internalHostnamePattern', () => {
   it('builds the stable alias from the docker compose project name', () => {
     expect(internalHostnamePattern('relist-c12')).toBe('<service>.relist-c12.internal');
     expect(internalHostnamePattern('hello-production-test')).toBe('<service>.hello-production-test.internal');
+  });
+});
+
+describe('lastLogLine', () => {
+  const logs = 'web-1   | starting\nweb2-1  | other\nweb-1   | FATAL: LEDGER_URL is not set\nweb-1   | \nweb2-1  | GET / | 200\n';
+
+  it('is the last line of that Service only, without its label', () => {
+    expect(lastLogLine(logs, 'web')).toBe('FATAL: LEDGER_URL is not set');
+    expect(lastLogLine(logs, 'web2')).toBe('GET / | 200');
+  });
+
+  it('is nothing for a Service that wrote none', () => {
+    expect(lastLogLine(logs, 'api')).toBeUndefined();
+    expect(lastLogLine('', 'web')).toBeUndefined();
   });
 });

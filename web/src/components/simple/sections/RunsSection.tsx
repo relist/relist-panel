@@ -1,12 +1,13 @@
-import { Alert, Button, Form, Input, Radio, Space } from 'antd';
+import { Flex, Input, Segmented, Space, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 
 import { folderCheckedOut, folderToContext, parseFolderInput } from '../../../data/compose-simple/folder';
 import { serviceMap } from '../../../data/compose-simple/document';
 import { readRuns, writeRuns, type Runs } from '../../../data/compose-simple/runs';
+import type { SourceLoadState } from '../../../data/source-view';
 import type { ComposeSource } from '../../../data/types';
-import type { SectionProps } from '../SimpleEditor';
-import { ReadOnlyNote, SectionBlock } from './SectionBlock';
+import { ReadOnlyNote, SettingRow, TextButton, Word } from '../../compose/SettingRow';
+import type { SectionProps } from '../types';
 
 /** `https://github.com/acme/shop.git` or `git@github.com:acme/shop.git` → `acme/shop`. */
 function repoName(repoUrl: string): string {
@@ -16,15 +17,24 @@ function repoName(repoUrl: string): string {
     .replace(/\.git$/, '');
 }
 
+/** What the Service is made of: an image, or a folder of the Source with its Dockerfile. */
 export function RunsSection({
   apply,
   doc,
   onConnectSource,
   onInvalid,
   onOpenYaml,
+  onShowSnippets,
   service,
   source,
-}: SectionProps & { source: ComposeSource | null; onConnectSource(): void }) {
+  sourceState = 'none',
+}: SectionProps & {
+  source: ComposeSource | null;
+  /** Whether `source` was read: null can also mean not yet, or not at all. */
+  sourceState?: SourceLoadState;
+  onConnectSource(): void;
+  onShowSnippets(): void;
+}) {
   const runs = readRuns(doc, service);
   const kindNow = runs.kind === 'editable' ? runs.value.kind : null;
   const folderNow = runs.kind === 'editable' && runs.value.kind === 'build' ? runs.value.folder : '';
@@ -75,9 +85,9 @@ export function RunsSection({
     const map = serviceMap(doc, service);
     const key = map?.has('build') ? 'build' : map?.has('image') || !map?.has('extends') ? 'image' : 'extends';
     return (
-      <SectionBlock title="Runs">
+      <SettingRow label="Runs">
         <ReadOnlyNote at={{ key, service }} onOpenYaml={onOpenYaml} reason={runs.reason} />
-      </SectionBlock>
+      </SettingRow>
     );
   }
 
@@ -143,79 +153,91 @@ export function RunsSection({
 
   const parsedNow = parseFolderInput(text);
   const folder = parsedNow.ok ? parsedNow.folder : folderNow;
-  const folderHelp =
-    error ?? (switching === 'build' ? 'Type a folder, or press Enter for the whole repository. Until then the file keeps its image.' : undefined);
+  const waiting =
+    switching === 'image'
+      ? 'Type an image. Until then the file keeps building from Source.'
+      : switching === 'build' && source !== null
+        ? 'Type a folder, or press Enter for the whole repository. Until then the file keeps its image.'
+        : null;
+  const noSource = mode === 'build' && source === null;
+  // Not read is not the same as none.
+  const unread = sourceState === 'loading' ? 'Reading the Source…' : sourceState === 'failed' ? 'The Source could not be read.' : null;
 
   return (
-    <SectionBlock title="Runs">
-      <Radio.Group
-        name={`runs-${service}`}
-        onChange={(event) => switchTo(event.target.value as Runs['kind'])}
-        optionType="button"
-        options={[
-          { label: 'Image', value: 'image' },
-          { label: 'Build from Source', value: 'build' },
-        ]}
-        value={mode}
-      />
-      {mode === 'image' ? (
-        <Form.Item
-          help={switching === 'image' ? 'Type an image. Until then the file keeps building from Source.' : imageFlag ? 'Type an image' : undefined}
-          label="Image"
-          style={{ marginBottom: 0 }}
-          validateStatus={imageFlag ? 'error' : undefined}
-        >
-          <Input onChange={(event) => changeImage(event.target.value)} placeholder="nginx:1.27" value={image} />
-        </Form.Item>
-      ) : source === null ? (
-        <NoSource onConnectSource={onConnectSource} />
-      ) : (
-        <>
-          <Form.Item
-            extra={`Written as ${folderToContext(folder)}`}
-            help={folderHelp}
-            label="Folder in repo"
-            style={{ marginBottom: 0 }}
-            validateStatus={folderFlag ? 'error' : undefined}
-          >
-            <Space.Compact block>
-              <Space.Addon>{repoName(source.repoUrl)}</Space.Addon>
-              <Input
-                aria-label="Folder in repo"
-                onChange={(event) => changeFolder(event.target.value)}
-                onPressEnter={commitEmptyFolder}
-                value={text}
-              />
-            </Space.Compact>
-          </Form.Item>
-          <Form.Item extra="Empty means Dockerfile" label="Dockerfile" style={{ marginBottom: 0 }}>
-            <Input
-              aria-label="Dockerfile"
-              onBlur={commitDockerfile}
-              onChange={(event) => setDockerfileText(event.target.value)}
-              onPressEnter={commitDockerfile}
-              placeholder="Dockerfile"
-              value={dockerfileText}
-            />
-          </Form.Item>
-          {!folderCheckedOut(folder, source.sparsePaths) && <Alert showIcon title="This folder isn't checked out" type="warning" />}
-        </>
-      )}
-    </SectionBlock>
-  );
-}
-
-function NoSource({ onConnectSource }: { onConnectSource(): void }) {
-  return (
-    <Alert
-      action={
-        <Button onClick={onConnectSource} size="small">
-          Connect a repository
-        </Button>
+    <SettingRow
+      error={mode === 'build' && source !== null && error ? error : (waiting ?? (imageFlag ? 'Type an image' : undefined))}
+      label="Runs"
+      note={
+        noSource && unread ? (
+          unread
+        ) : noSource ? (
+          <>
+            This Compose has no Source yet. <TextButton onClick={onConnectSource}>Connect a repository</TextButton>
+          </>
+        ) : (
+          mode === 'build' && (
+            <>
+              {!folderCheckedOut(folder, source!.sparsePaths) && (
+                <Typography.Text style={{ display: 'block', fontSize: 'inherit' }} type="warning">
+                  This folder isn&apos;t checked out
+                </Typography.Text>
+              )}
+              {`Written as ${folderToContext(folder)}. `}
+              <TextButton onClick={onShowSnippets}>Build args &amp; secrets</TextButton>
+            </>
+          )
+        )
       }
-      showIcon
-      title="This Compose has no Source yet"
-      type="info"
-    />
+    >
+      <Flex gap={8} wrap>
+        <Segmented<Runs['kind']>
+          aria-label="Runs"
+          name={`runs-${service}`}
+          onChange={switchTo}
+          options={[
+            { label: 'Image', value: 'image' },
+            { label: 'Build from Source', value: 'build' },
+          ]}
+          value={mode ?? 'image'}
+        />
+        {mode === 'image' && (
+          <Input
+            aria-label="Image"
+            onChange={(event) => changeImage(event.target.value)}
+            placeholder="nginx:1.27"
+            status={imageFlag ? 'error' : undefined}
+            style={{ flex: '1 1 200px' }}
+            value={image}
+          />
+        )}
+        {mode === 'build' && source !== null && (
+          <Space.Compact style={{ flex: '1 1 240px' }}>
+            <Space.Addon>{repoName(source.repoUrl) || source.zip?.name || 'Source'}</Space.Addon>
+            <Input
+              aria-label="Folder in repo"
+              onChange={(event) => changeFolder(event.target.value)}
+              onPressEnter={commitEmptyFolder}
+              placeholder="Whole repository"
+              status={folderFlag ? 'error' : undefined}
+              value={text}
+            />
+          </Space.Compact>
+        )}
+      </Flex>
+      {mode === 'build' && source !== null && (
+        <Flex align="center" gap={8}>
+          <Word>Dockerfile</Word>
+          <Input
+            aria-label="Dockerfile"
+            onBlur={commitDockerfile}
+            onChange={(event) => setDockerfileText(event.target.value)}
+            onPressEnter={commitDockerfile}
+            // What Docker reads when the file does not say.
+            placeholder="Dockerfile"
+            value={dockerfileText}
+          />
+        </Flex>
+      )}
+    </SettingRow>
   );
 }

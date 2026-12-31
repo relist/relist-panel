@@ -80,6 +80,120 @@ body {
   background: rgba(0, 0, 0, 0.03);
 }
 
+/*
+ * The Compose screen's Editor sheet: the Services and the Source in a tinted column, the selected
+ * Service beside them. Below 992px it is one column: Services, the Service, then the Source.
+ */
+.rp-sheet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.rp-sheet-side {
+  background: var(--ant-color-fill-quaternary);
+}
+
+.rp-sheet-main {
+  min-width: 0;
+}
+
+.rp-sheet-main > .ant-alert {
+  min-height: 40px;
+  padding-block: 4px;
+  padding-inline: 24px 16px;
+}
+
+.rp-sheet-source > * {
+  border-top: 1px solid var(--ant-color-border-secondary);
+  margin-inline: 12px;
+}
+
+@media (max-width: 991px) {
+  .rp-sheet-main {
+    border-top: 1px solid var(--ant-color-border-secondary);
+  }
+}
+
+@media (min-width: 992px) {
+  .rp-sheet {
+    grid-template-columns: 208px minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+
+  .rp-sheet-main {
+    border-inline-start: 1px solid var(--ant-color-border-secondary);
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+/* The selected Service's head and settings: label left, control right. Where this column itself is
+ * narrow (a phone, or a small laptop beside the navigation) the label goes above. Monaco stays out
+ * of the container: its widgets are placed against the window. */
+.rp-settings {
+  container-type: inline-size;
+}
+
+.rp-sheet-head {
+  min-height: 48px;
+  padding: 8px 16px 8px 24px;
+}
+
+.rp-sheet-head-actions {
+  margin-inline-start: auto;
+}
+
+.rp-setting {
+  display: grid;
+  gap: 4px 16px;
+  grid-template-columns: 160px minmax(0, 680px);
+  padding: 11px 24px;
+}
+
+.rp-setting-label {
+  line-height: 32px;
+}
+
+.rp-setting-switch {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+@container (max-width: 600px) {
+  .rp-sheet-head {
+    padding-inline: 16px;
+  }
+
+  .rp-setting {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 16px;
+  }
+
+  .rp-setting-label {
+    line-height: 22px;
+  }
+
+  .rp-setting .ant-segmented-item-label {
+    padding-inline: 8px;
+  }
+}
+
+/* A phone: the switch and its icons take the whole line, and three choices fit in one. */
+@container (max-width: 400px) {
+  .rp-sheet-head-actions:has(> .ant-segmented) {
+    flex: 1 1 100%;
+  }
+
+  .rp-sheet-head-actions > .ant-segmented {
+    margin-inline-end: auto;
+  }
+
+  .rp-setting .ant-segmented-item-label {
+    font-size: 13px;
+    padding-inline: 5px;
+  }
+}
+
 /* The host history's two calendars need a viewport rather than input alignment
  * on phones. Keep both months available without clipping the earlier month. */
 @media (max-width: 575px) {

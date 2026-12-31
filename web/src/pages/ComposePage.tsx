@@ -3,9 +3,6 @@ import {
   CopyOutlined,
   DeleteOutlined,
   DownOutlined,
-  EyeOutlined,
-  FileTextOutlined,
-  FullscreenOutlined,
   HddOutlined,
   LoadingOutlined,
   ReloadOutlined,
@@ -18,16 +15,11 @@ import {
   App,
   Button,
   Card,
-  Col,
   ConfigProvider,
-  Descriptions,
   Dropdown,
   Empty,
   Flex,
-  Grid,
   Result,
-  Row,
-  Segmented,
   Select,
   Skeleton,
   Space,
@@ -39,26 +31,20 @@ import {
   theme,
 } from 'antd';
 import type { MenuProps } from 'antd';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ComponentProps, ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import useSWR from 'swr';
 
 import { paths } from '../app/paths';
-import { CODE_FONT_STACK, LAYOUT } from '../app/theme';
+import { LAYOUT } from '../app/theme';
 import { ComposeDeploymentsTab } from '../components/ComposeDeploymentsTab';
 import { ComposeDomainsTab } from '../components/ComposeDomainsTab';
-import { ComposeEditorGuide } from '../components/ComposeEditorGuide';
 import { ComposePolicyAlert, policyDeployState } from '../components/ComposePolicyAlert';
 import { ComposePreviewModal } from '../components/ComposePreviewModal';
 import { BuildSnippetsModal, snippetComment } from '../components/BuildSnippetsModal';
 import { ComposeTerminalTab } from '../components/ComposeTerminalTab';
 import { ComposeVariablesTab } from '../components/ComposeVariablesTab';
-import { readEditorMode, writeEditorMode, type EditorMode } from '../components/simple/editor-mode';
-import { SimpleEditor, type OpenYamlAt } from '../components/simple/SimpleEditor';
-import { useDebouncedValue } from '../components/simple/useDebouncedValue';
-import { keyLine } from '../data/compose-simple/more';
-import { ownedLines } from '../data/compose-simple/owned-lines';
 import { ComposeVolumesTab } from '../components/ComposeVolumesTab';
 import { DangerModal } from '../components/DangerModal';
 import { needsRole, RoleHint } from '../components/RoleHint';
@@ -66,25 +52,21 @@ import { ZeroDowntimeRefusalModal } from '../components/ZeroDowntimeRefusalModal
 import { DetectDockerfilesModal } from '../components/DetectDockerfilesModal';
 import { FullscreenEditor } from '../components/FullscreenEditor';
 import { COMPOSE_HEADER_HEIGHT, ComposeHeader } from '../components/compose/ComposeHeader';
+import { EditorSheet } from '../components/compose/EditorSheet';
 import { ServerNamesModal } from '../components/compose/ServerNamesModal';
-import { ComposeStatusTag, RelativeTime, ServiceViewTag } from '../components/primitives';
 import { RemovalPlanList } from '../components/RemovalPlanList';
 import { ServiceMonitor } from '../components/ServiceMonitor';
 import { StopComposeModal } from '../components/StopComposeModal';
-import { SourceCard } from '../components/SourceCard';
 import { SourceModal } from '../components/SourceModal';
-import { YamlEditor } from '../components/YamlEditor';
 import { ApiError, api, removalPlanPath, ZeroDowntimeRefusedError } from '../data/api';
 import { useRemovalPlan } from '../data/useRemovalPlan';
 import { insertBuildBlocks } from '../data/build-insert';
 import { yamlServices } from '../data/source-view';
 import { deploymentButtonLabel, isActive } from '../data/deployments-view';
 import { usePanel } from '../data/store';
-import type { BuildTarget, ComposeVariable, DetectedDockerfile, ComposeVolumes, DeploymentRequest, OrphanVolume, VulnSummary, ZeroDowntimeService } from '../data/types';
-import { composeTag, needsAttention, serviceViews } from '../data/service-state';
-import type { ServiceView } from '../data/service-state';
+import type { BuildTarget, ComposeVariable, DetectedDockerfile, ComposeVolumes, DeploymentRequest, OrphanVolume, ZeroDowntimeService } from '../data/types';
+import { composeTag, serviceViews } from '../data/service-state';
 import { findComposeLocation } from '../data/types';
-import { effectiveVariableCount } from '../components/variables-view';
 import { activeComposeTab, composeDeployIdentity, composeLinkIsStale, deployLabel, deploySteps, filterLogLines, freshDeployView, hasUnsavedChanges, logServiceOptions } from './compose-view';
 import { useComposeDraft } from './useComposeDraft';
 import { useComposeSource } from './useComposeSource';
@@ -100,23 +82,20 @@ import { buildComposeReport, composeBuilds, reportFilename } from './vuln-report
 
 const { Text, Paragraph, Title } = Typography;
 
-/** How long the draft must stay still before YAML mode re-marks the lines Simple owns. */
-const OWNED_LINES_DEBOUNCE_MS = 200;
-
 /**
  * Compose detail (GUIDELINES §4.6–4.7), the port of the prototype's Compose
  * page onto the real store: lifecycle actions are graded by weight (one
  * primary, one "More"), the `Editor | Monitor | Volumes` tab lives in the path
- * so each one is linkable, and the right rail answers "what is running right
- * now, and where does this thing live on the host?" without leaving the screen.
- * The Monitor tab answers how a Service has been behaving, fed by the same
- * Services endpoint as the rail's rows; the Volumes tab lists the Volumes this
+ * so each one is linkable, and the Editor tab is one sheet over the file
+ * (`EditorSheet`): its Services with their state, and the selected one.
+ * The Monitor tab answers how a Service has been behaving, fed by the
+ * Services endpoint; the Volumes tab lists the Volumes this
  * Compose resolves to and offers each one's tar.gz backup — read-only, and
  * hidden outright when the panel cannot run the feature at all.
  *
  * The page scrolls as one document. The editor sizes itself to its content,
  * between `LAYOUT.editorAutoMinHeight` and `LAYOUT.editorAutoMaxHeight`, and
- * scrolls inside past the cap; the rail keeps its own height beside it.
+ * scrolls inside past the cap.
  */
 export function ComposePage() {
   const { composeId: composeParam, environmentId: environmentParam, projectId: projectParam, tab } = useParams();
@@ -168,30 +147,8 @@ export function ComposePage() {
   );
 
   const { changedElsewhere, discard, draft, setDraft, willSave } = useComposeDraft(compose);
-  // A non-admin never sees Simple: the file is read-only for them.
-  const yamlTargetRef = useRef<OpenYamlAt | undefined>(undefined);
-  const [editorMode, setEditorModeState] = useState<EditorMode>(() => (canEditFile ? readEditorMode() : 'yaml'));
-  // On wide screens Simple mode's Services list sits at the top of the side column, so the form gets the editor's width.
-  const [servicesSlot, setServicesSlot] = useState<HTMLDivElement | null>(null);
-  const setEditorMode = (mode: EditorMode) => {
-    setEditorModeState(mode);
-    // A pending Open-in-YAML target belongs to onOpenYaml alone; any other switch drops it.
-    yamlTargetRef.current = undefined;
-    // Leaving YAML unmounts its editor; the ref must not outlive it.
-    if (mode === 'simple') yamlEditorRef.current = undefined;
-    writeEditorMode(mode);
-  };
-  // Parsed once typing pauses, not on each keystroke; the editor applies them as they come.
-  const settledDraft = useDebouncedValue(draft, OWNED_LINES_DEBOUNCE_MS);
-  const ownedDecorations = useMemo(
-    () => (canEditFile && editorMode === 'yaml' ? ownedLines(settledDraft) : undefined),
-    [canEditFile, editorMode, settledDraft],
-  );
-  const yamlEditorRef = useRef<Parameters<NonNullable<ComponentProps<typeof YamlEditor>['onMount']>>[0] | undefined>(undefined);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
-  // Below sm the editor header has room for icons only.
-  const screens = Grid.useBreakpoint();
   const [logsText, setLogsText] = useState<string>();
   const [logServices, setLogServices] = useState<string[]>([]);
   const { data: vulnSummary } = useVulnSummary({ composeId }, isAdmin);
@@ -334,7 +291,6 @@ export function ComposePage() {
     reloadComposeVariables();
   }, [reloadComposeVariables]);
   const composeVariablesForCompose = composeVariables?.composeId === composeId ? composeVariables : undefined;
-  const variableCount = effectiveVariableCount(environment?.variables ?? [], composeVariablesForCompose?.list ?? []);
 
   // The URL is the source of truth for navigation, so a stale path (renamed
   // parent, hand-edited URL) is redirected to the canonical one — tab included,
@@ -404,25 +360,6 @@ export function ComposePage() {
     }
   }, [canonicalPath, navigate, pathIsStale]);
 
-  // Open in YAML: the YAML editor mounts fresh after the switch, and onMount
-  // moves its cursor to the target's line, then forgets the target.
-  const draftRef = useRef(draft);
-  // Before the editor's own effects run, so its onMount reads this draft.
-  useLayoutEffect(() => {
-    draftRef.current = draft;
-  }, [draft]);
-  const revealTarget = useCallback(() => {
-    const at = yamlTargetRef.current;
-    const editor = yamlEditorRef.current;
-    if (!at || !editor) return;
-    const line = keyLine(draftRef.current, at.key ? ['services', at.service, at.key] : ['services', at.service]);
-    yamlTargetRef.current = undefined;
-    if (line === null) return;
-    editor.revealLineInCenter(line);
-    editor.setPosition({ column: 1, lineNumber: line });
-    editor.focus();
-  }, []);
-
   const dirty = compose ? hasUnsavedChanges(draft, compose.yamlContent) : false;
   // The container the Terminal tab has a session in.
   const [terminalIn, setTerminalIn] = useState<string>();
@@ -434,7 +371,6 @@ export function ComposePage() {
   // Their state comes with the Compose, which also knows the ones that stopped.
   const statusTag = useMemo(() => (compose ? composeTag(compose) : undefined), [compose]);
   const views = useMemo(() => (compose ? serviceViews(compose) : []), [compose]);
-  const troubled = views.filter(needsAttention);
 
   const fetchServices = useCallback(() => {
     loadServices(composeId).catch((reason: unknown) => {
@@ -563,7 +499,6 @@ export function ComposePage() {
   );
 
   const deployIdentity = composeDeployIdentity(compose);
-  const checked = checkedAt[compose.id];
 
   const sourcePath = { composeId: compose.id, environmentId: environment.id, projectId: project.id };
   const lastBuilt = deploymentHistory?.find((d) => d.status === 'succeeded' && d.sourceRef !== '');
@@ -908,264 +843,41 @@ export function ComposePage() {
         items={[
           {
             children: (
-              <Row gutter={[LAYOUT.gutter, LAYOUT.gutter]}>
-                <Col lg={15} xs={24}>
-                  <Card
-                    styles={{ body: { padding: 0 } }}
-                    title={
-                      <Flex align="center" gap={8} justify="space-between" style={{ width: '100%' }}>
-                        <Flex align="center" gap={8}>
-                          <FileTextOutlined style={{ color: token.colorTextTertiary }} />
-                          <Text style={{ fontFamily: CODE_FONT_STACK, fontSize: 12 }}>docker-compose.yml</Text>
-                          {!canEditFile && (
-                            <Text style={{ fontSize: 12, fontWeight: 400 }} type="secondary">
-                              Only an admin changes this file
-                            </Text>
-                          )}
-                        </Flex>
-                        <Space>
-                          {canEditFile && (
-                            <Segmented
-                              onChange={setEditorMode}
-                              options={[
-                                { label: 'Simple', value: 'simple' },
-                                { label: 'YAML', value: 'yaml' },
-                              ]}
-                              size="small"
-                              value={editorMode}
-                            />
-                          )}
-                          <Tooltip title={canEditFile ? "Show the file a deploy would write, with the panel's additions" : needsRole('admin')}>
-                            {/* The span lets the tooltip fire over the disabled button. */}
-                            <span style={{ display: 'inline-flex' }}>
-                              <Button
-                                aria-label="Preview"
-                                disabled={!canEditFile}
-                                icon={<EyeOutlined />}
-                                onClick={() => setPreviewOpen(true)}
-                                size="small"
-                              >
-                                {screens.sm && 'Preview'}
-                              </Button>
-                            </span>
-                          </Tooltip>
-                          <Tooltip title="Edit docker-compose.yml full screen, with the Environment variables beside it">
-                            <Button
-                              aria-label="Full screen editor"
-                              icon={<FullscreenOutlined />}
-                              onClick={() => setFullscreenOpen(true)}
-                              size="small"
-                              type="text"
-                            />
-                          </Tooltip>
-                        </Space>
-                      </Flex>
-                    }
-                    variant="outlined"
-                  >
-                    {canEditFile && editorMode === 'simple' ? (
-                      <SimpleEditor
-                        compose={compose}
-                        draft={draft}
-                        environment={environment}
-                        onConnectSource={() => setSourceModal({ mode: 'git' })}
-                        onOpenDomains={() => navigate(paths.compose(project.id, environment.id, compose.id, 'domains'))}
-                        onOpenVariables={() => navigate(paths.compose(project.id, environment.id, compose.id, 'variables'))}
-                        onOpenYaml={(at) => {
-                          setEditorMode('yaml');
-                          yamlTargetRef.current = at;
-                        }}
-                        policy={policy.data}
-                        project={project}
-                        services={services}
-                        servicesTarget={screens.lg ? servicesSlot : null}
-                        setDraft={setDraft}
-                        source={currentSource}
-                        zeroDowntime={zeroDowntimeStatus?.composeId === compose.id ? zeroDowntimeStatus.services : undefined}
-                      />
-                    ) : (
-                      <>
-                        <div>
-                          <YamlEditor
-                            autoHeight={{ max: LAYOUT.editorAutoMaxHeight, min: LAYOUT.editorAutoMinHeight }}
-                            decorations={ownedDecorations}
-                            onChange={setDraft}
-                            onMount={(editor) => {
-                              yamlEditorRef.current = editor;
-                              revealTarget();
-                            }}
-                            readOnly={!canEditFile}
-                            path={`${project.id}-${environment.id}-${compose.id}.yml`}
-                            value={draft}
-                          />
-                        </div>
-                        <ComposeEditorGuide
-                          zeroDowntime={zeroDowntimeStatus?.composeId === compose.id ? zeroDowntimeStatus.services : undefined}
-                        />
-                      </>
-                    )}
-                  </Card>
-                </Col>
-
-                <Col lg={9} xs={24}>
-                  <Flex gap={LAYOUT.gutterSmall} vertical>
-                    {canEditFile && editorMode === 'simple' && screens.lg && <div ref={setServicesSlot} />}
-                    <Card
-                      extra={
-                        <Tooltip title="Re-read container status from the host">
-                          <Button
-                            icon={<ReloadOutlined />}
-                            loading={isPending(`status:${compose.id}`) || isPending(`services:${compose.id}`)}
-                            onClick={() => {
-                              void refreshStatus(compose.id).catch(fail);
-                              fetchServices();
-                            }}
-                            size="small"
-                            type="text"
-                          />
-                        </Tooltip>
-                      }
-                      title="Status"
-                      variant="outlined"
-                    >
-                      <Flex align="center" gap={8} justify="space-between" style={{ marginBottom: 12 }}>
-                        <ComposeStatusTag lastDeployedAt={compose.lastDeployedAt} status={compose.status} tag={statusTag} />
-                        <Text type="secondary" style={{ fontSize: 12 }}>
-                          {checked ? (
-                            <>
-                              Checked <RelativeTime value={checked} />
-                            </>
-                          ) : (
-                            'Not checked yet'
-                          )}
-                        </Text>
-                      </Flex>
-
-                      {compose.status.total > 0 ? (
-                        <Flex gap={10} vertical>
-                          {views.map((view) => {
-                            // Image and ports are the collector's, which reads running containers only.
-                            const facts = services.find((service) => service.name === view.name);
-                            return (
-                              <div key={view.name}>
-                                <Flex align="center" gap={6} justify="space-between">
-                                  <Text strong style={{ fontFamily: CODE_FONT_STACK, fontSize: 12 }}>
-                                    {view.name}
-                                  </Text>
-                                  <ServiceViewTag view={view} />
-                                </Flex>
-                                <ServiceVulnBadges name={view.name} summary={vulnSummary} />
-                                {facts && (
-                                  <Text ellipsis style={{ display: 'block', fontFamily: CODE_FONT_STACK, fontSize: 11 }} type="secondary">
-                                    {facts.image}
-                                  </Text>
-                                )}
-                                {facts && facts.ports.length > 0 && (
-                                  <Text style={{ fontFamily: CODE_FONT_STACK, fontSize: 11 }} type="secondary">
-                                    {facts.ports.join(', ')}
-                                  </Text>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </Flex>
-                      ) : (
-                        <Empty
-                          description={<Text type="secondary">No containers on the host for this Compose.</Text>}
-                          image={Empty.PRESENTED_IMAGE_SIMPLE}
-                          styles={{ image: { height: 40 } }}
-                        >
-                          <RoleHint allowed={canOperate} level="operator">
-                            <Button
-                              disabled={deployBlocked}
-                              icon={<RocketOutlined />}
-                              loading={isPending(`deploy:${compose.id}`)}
-                              onClick={() => void deploy()}
-                              size="small"
-                              type="primary"
-                            >
-                              Deploy now
-                            </Button>
-                          </RoleHint>
-                        </Empty>
-                      )}
-
-                      {troubled.length > 0 && (
-                        <Alert
-                          action={
-                            <Button
-                              onClick={() => {
-                                setLogServices(troubled.map((view) => view.name));
-                                navigate(paths.compose(project.id, environment.id, compose.id, 'logs'));
-                              }}
-                              size="small"
-                            >
-                              Open logs
-                            </Button>
-                          }
-                          title={troubled.map((view) => (
-                            <div key={view.name}>{troubleText(view)}</div>
-                          ))}
-                          showIcon
-                          style={{ marginTop: 12 }}
-                          type={troubled.some((view) => view.badge === 'error') ? 'error' : 'warning'}
-                        />
-                      )}
-                    </Card>
-
-                    <Card
-                      extra={
-                        <Button
-                          onClick={() => navigate(paths.environment(project.id, environment.id, 'variables'))}
-                          size="small"
-                          type="link"
-                        >
-                          Manage
-                        </Button>
-                      }
-                      title="Environment"
-                      variant="outlined"
-                    >
-                      <Descriptions
-                        column={1}
-                        items={[
-                          { children: environment.name, key: 'name', label: 'Environment' },
-                          {
-                            children: (
-                              <Text>
-                                {variableCount} variable
-                                {variableCount === 1 ? '' : 's'} applied at deploy time
-                              </Text>
-                            ),
-                            key: 'vars',
-                            label: 'Variables',
-                          },
-                          {
-                            children: editorOnly(
-                              <Text code style={{ fontSize: 12 }}>
-                                {`\${${environment.variables[0]?.key ?? 'KEY'}}`}
-                              </Text>
-                            ),
-                            key: 'usage',
-                            label: 'Reference as',
-                          },
-                        ]}
-                        size="small"
-                      />
-                    </Card>
-
-                    <SourceCard
-                      draft={draft}
-                      lastBuilt={lastBuilt}
-                      onConfigure={() => setSourceModal({})}
-                      onShowSnippets={canEditFile ? () => setSnippetsOpen(true) : undefined}
-                      onUploadNew={() => setSourceModal({ mode: 'zip' })}
-                      onViewDeployments={() => navigate(paths.compose(project.id, environment.id, compose.id, 'deployments'))}
-                      source={currentSource}
-                    />
-                  </Flex>
-                </Col>
-              </Row>
+              <EditorSheet
+                active={activeTab === 'editor'}
+                canEdit={canEdit}
+                canEditFile={canEditFile}
+                checkedAt={checkedAt[compose.id]}
+                compose={compose}
+                dirty={dirty}
+                draft={draft}
+                environment={environment}
+                key={compose.id}
+                lastBuilt={lastBuilt}
+                onConfigureSource={(mode) => setSourceModal({ mode })}
+                onFullscreen={() => setFullscreenOpen(true)}
+                onOpenDomains={() => navigate(paths.compose(project.id, environment.id, compose.id, 'domains'))}
+                onOpenLogs={(service) => {
+                  setLogServices([service]);
+                  navigate(paths.compose(project.id, environment.id, compose.id, 'logs'));
+                }}
+                onOpenVariables={() => navigate(paths.compose(project.id, environment.id, compose.id, 'variables'))}
+                onPreview={() => setPreviewOpen(true)}
+                onRefresh={() => {
+                  void refreshStatus(compose.id).catch(fail);
+                  fetchServices();
+                }}
+                onShowSnippets={() => setSnippetsOpen(true)}
+                policy={policy.data}
+                project={project}
+                refreshing={isPending(`status:${compose.id}`) || isPending(`services:${compose.id}`)}
+                services={services}
+                setDraft={setDraft}
+                source={currentSource}
+                sourceState={sourceState}
+                vulnSummary={vulnSummary}
+                zeroDowntime={zeroDowntimeStatus?.composeId === compose.id ? zeroDowntimeStatus.services : undefined}
+              />
             ),
             key: 'editor',
             label: 'Editor',
@@ -1558,25 +1270,5 @@ export function ComposePage() {
         title="Delete this Compose?"
       />
     </>
-  );
-}
-
-/** What the Status card says about a Service that needs attention. */
-function troubleText({ exitCode, key, name }: ServiceView): string {
-  if (key === 'unhealthy') return `${name}: its health check is failing`;
-  if (key === 'restarting') return `${name} keeps restarting`;
-  return exitCode === 0 ? `${name} has stopped` : `${name} has stopped with exit code ${exitCode}`;
-}
-
-/** A Service's own counts in the rail, from the Compose's summary. */
-function ServiceVulnBadges({ name, summary }: { name: string; summary?: VulnSummary }) {
-  const row = summary?.enabled ? summary.services?.find((s) => s.service === name) : undefined;
-  if (!row) {
-    return null;
-  }
-  return (
-    <div style={{ marginTop: 4 }}>
-      <VulnBadges badge={{ critical: row.counts.critical, high: row.counts.high, fixable: row.counts.fixable }} />
-    </div>
   );
 }

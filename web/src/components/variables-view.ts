@@ -164,14 +164,6 @@ export function overrideHint(
   };
 }
 
-/** How many distinct keys a deploy writes: the Environment's, plus the Compose-only ones. */
-export function effectiveVariableCount(
-  environmentVariables: readonly { key: string }[],
-  composeVariables: readonly { key: string }[],
-): number {
-  return new Set([...environmentVariables, ...composeVariables].map((variable) => variable.key)).size;
-}
-
 /** One key a deploy writes, with the layer that wins it. */
 export type RailVariable = { key: string; secret: boolean; source: 'environment' | 'compose'; value: string };
 

@@ -49,14 +49,18 @@ test('names the Service that stopped with an error and opens its logs', async ({
     await signIn(page);
     await page.goto(made.page);
     await expect(page.getByText('1/2 · importer stopped').first()).toBeVisible();
-    // The Services list, in Simple mode.
-    await expect(page.getByRole('menuitem', { name: /^importer/ })).toContainText('Stopped');
-    await expect(page.getByRole('menuitem', { name: /^api/ })).toContainText('Running');
-    await expect(page.getByText('importer has stopped with exit code 3')).toBeVisible();
+    // The Services list. A dot says Running; anything else is in words too.
+    await expect(page.getByRole('menuitem', { name: /api/ }).getByRole('img', { name: 'Running' })).toBeVisible();
+    const importer = page.getByRole('menuitem', { name: /importer/ });
+    await expect(importer).toContainText('Stopped');
+    // The selected Service says why, once its logs are read.
+    await importer.click();
+    await expect(page.getByText('Stopped, exit code 3')).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: 'Its last log line: FATAL no ledger' })).toBeVisible({ timeout: 15_000 });
 
     await page.getByRole('button', { name: 'Open logs' }).click();
     await expect(page).toHaveURL(/\/logs$/);
-    await expect(page.getByText(/FATAL no ledger/)).toBeVisible();
+    await expect(page.getByRole('tabpanel', { name: 'Logs' }).getByText(/FATAL no ledger/)).toBeVisible();
   } finally {
     await panel.raw('POST', `${made.api}/stop`);
   }
@@ -69,7 +73,7 @@ test('stays true while the page is open, and asks before Stop and before leaving
     await page.goto(made.page);
     // A migration that ended is work done.
     await expect(page.getByText('Running · 1 finished').first()).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: /^migrate/ })).toContainText('Finished');
+    await expect(page.getByRole('menuitem', { name: /migrate/ })).toContainText('Finished');
     await expect(page.getByRole('button', { name: 'Open logs' })).toHaveCount(0);
 
     // Stopped behind the panel's back: the page says so by itself.

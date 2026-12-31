@@ -6,7 +6,6 @@ import {
   invalidKeys,
   isSecret,
   isSecretKey,
-  effectiveVariableCount,
   isValidKey,
   maskedValue,
   overrideHint,
@@ -207,14 +206,6 @@ describe('overriddenVariable', () => {
   it('finds the Environment Variable with the same key', () => {
     expect(overriddenVariable('A', [{ key: 'B' }, { key: 'A' }])).toEqual({ key: 'A' });
     expect(overriddenVariable('C', [{ key: 'B' }])).toBeUndefined();
-  });
-});
-
-describe('effectiveVariableCount', () => {
-  it('counts an overridden key once and adds Compose-only keys', () => {
-    expect(effectiveVariableCount([{ key: 'A' }, { key: 'B' }], [{ key: 'B' }, { key: 'C' }])).toBe(3);
-    expect(effectiveVariableCount([], [])).toBe(0);
-    expect(effectiveVariableCount([{ key: 'A' }], [])).toBe(1);
   });
 });
 

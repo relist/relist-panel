@@ -71,6 +71,19 @@ function labelIsService(label: string, service: string): boolean {
   return label === service || new RegExp(`^${service.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-\\d+$`).test(label);
 }
 
+/** The last line a Service wrote, without its label; `undefined` when the logs hold none. */
+export function lastLogLine(logsText: string, service: string): string | undefined {
+  const lines = logsText.split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const label = logLabel(lines[i]);
+    const text = lines[i].slice(lines[i].indexOf('|') + 1).trim();
+    if (label !== undefined && text !== '' && labelIsService(label, service)) {
+      return text;
+    }
+  }
+  return undefined;
+}
+
 /**
  * The names the Logs tab's service filter offers: the Services the collector
  * knows, plus any the log text itself names — the collector's cache can be

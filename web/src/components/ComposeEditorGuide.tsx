@@ -1,5 +1,6 @@
 import { Typography } from 'antd';
 import type { ZeroDowntimeService } from '../data/types';
+import { TextButton } from './compose/SettingRow';
 import { ZeroDowntimeRequirements } from './ZeroDowntimeRequirements';
 
 const { Paragraph, Text } = Typography;
@@ -8,7 +9,14 @@ const { Paragraph, Text } = Typography;
 // Low emphasis on purpose, so it does not compete with the editor; paths wrap at narrow widths.
 // With a zero-downtime switch on, it also lists what rollout needs and where each switched-on
 // Service stands (ADR-0023); the Domains tab and the refusal modal carry the louder warnings.
-export function ComposeEditorGuide({ zeroDowntime }: { zeroDowntime?: ZeroDowntimeService[] } = {}) {
+export function ComposeEditorGuide({
+  onShowSnippets,
+  zeroDowntime,
+}: {
+  /** Opens the build snippets; absent for a viewer who cannot write the file, or with nothing to build from. */
+  onShowSnippets?: () => void;
+  zeroDowntime?: ZeroDowntimeService[];
+} = {}) {
   const enabled = zeroDowntime?.filter((s) => s.enabled) ?? [];
   return (
     <Paragraph type="secondary" style={{ fontSize: 12, margin: 0, overflowWrap: 'anywhere', padding: '8px 12px' }}>
@@ -23,6 +31,11 @@ export function ComposeEditorGuide({ zeroDowntime }: { zeroDowntime?: ZeroDownti
           Relative bind mounts such as <Text code>./data</Text> live in this Compose's directory and are deleted with
           the Compose.
         </li>
+        {onShowSnippets && (
+          <li>
+            To pass values to a build, start from <TextButton onClick={onShowSnippets}>Build args &amp; secrets</TextButton>
+          </li>
+        )}
       </ul>
       {enabled.length > 0 && (
         <div style={{ marginTop: 8 }}>
