@@ -19,10 +19,14 @@ import (
 const maxIncludeDepth = 8
 
 // origin is where a file that names others was read: dir is what its paths
-// are relative to, depth is 0 for the YAML as saved.
+// are relative to, depth is 0 for the YAML as saved. Compose leaves out the
+// include of a file it only extends: extended is such a file, and unread is
+// what its include leads to.
 type origin struct {
-	dir   string
-	depth int
+	dir      string
+	depth    int
+	extended bool
+	unread   bool
 }
 
 // stored checks include and extends in the YAML as saved: config merges
@@ -59,7 +63,7 @@ func (c *checker) storedFile(content string, from origin) error {
 			}
 			if full, ok := c.locate(name, "extends", path, from); ok {
 				// What an extended file names is relative to its own directory.
-				c.follow(name, "extends "+path, full, origin{dir: filepath.Dir(full), depth: from.depth + 1})
+				c.follow(name, "extends "+path, full, origin{dir: filepath.Dir(full), depth: from.depth + 1, extended: true, unread: from.unread})
 			}
 		}
 	}
@@ -89,7 +93,7 @@ func (c *checker) include(entry any, from origin) {
 		}
 	}
 
-	inner := origin{depth: from.depth + 1}
+	inner := origin{depth: from.depth + 1, unread: from.extended || from.unread}
 	if project != "" {
 		if inner.dir, ok = c.locate("", "include project_directory", project, from); !ok {
 			return
@@ -175,9 +179,10 @@ func (c *checker) locate(service, what, path string, from origin) (string, bool)
 var address = regexp.MustCompile(`^(github\.com/|git@|[a-zA-Z0-9_-]+@[a-zA-Z0-9.-]+:)`)
 
 // reference allows a path relative to the Compose directory that stays in
-// it and holds no variable. An address is looked for in the path cleaned too:
-// Compose drops the ./ of an extends file before it looks at what that file
-// extends in turn.
+// it and holds no variable. An address, and the ~ that Compose takes for a home
+// directory in what an extended file extends, are looked for in the path
+// cleaned too: Compose drops the ./ of an extends file before it looks at what
+// that file extends in turn.
 func (c *checker) reference(service, what, path string) bool {
 	clean := filepath.Clean(path)
 	switch {
@@ -185,6 +190,8 @@ func (c *checker) reference(service, what, path string) bool {
 		c.add(orTop(service), "%s %s is fetched from elsewhere", what, path)
 	case strings.Contains(path, "$"):
 		c.add(orTop(service), "%s %s uses a variable", what, path)
+	case strings.HasPrefix(path+"/", "~/"), strings.HasPrefix(clean+"/", "~/"):
+		c.add(orTop(service), "%s %s is in a home directory", what, path)
 	case isAbs(path) || clean == ".." || strings.HasPrefix(clean, "../"):
 		c.add(orTop(service), "%s %s is outside the Compose directory", what, path)
 	default:
@@ -210,11 +217,17 @@ func (c *checker) opened(service, what, path string) bool {
 	return false
 }
 
+// followed is a file that follow has been through, and how.
+type followed struct {
+	file, dir string
+	unread    bool
+}
+
 // follow checks what a file that passed names itself, relative to inner.dir:
 // Compose reads that on the host too.
 func (c *checker) follow(service, what, file string, inner origin) {
 	// An extends may name its own file, and two entries the same one.
-	seen := [2]string{resolve(file), resolve(inner.dir)}
+	seen := followed{resolve(file), resolve(inner.dir), inner.unread}
 	if c.followed[seen] {
 		return
 	}
@@ -224,8 +237,13 @@ func (c *checker) follow(service, what, file string, inner origin) {
 	}
 	c.followed[seen] = true
 	content, err := os.ReadFile(file)
+	if inner.unread && errors.Is(err, os.ErrNotExist) {
+		return
+	}
 	if err != nil {
-		return // config fails on a missing file anyway
+		// Compose has read it by now, so it did so somewhere else.
+		c.add(orTop(service), "%s is not a file the policy can read", what)
+		return
 	}
 	if err := c.storedFile(string(content), inner); err != nil {
 		c.add(orTop(service), "%s cannot be read", what)

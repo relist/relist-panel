@@ -235,3 +235,49 @@ func TestAnIncludeDeeperThanTheCheckFollowsIsRefused(t *testing.T) {
 	f.checkStored(t, "itself", "include: [src/same.yml]", "")
 	f.checkStored(t, "itself, and out", "include: [src/self.yml]", "is outside the Compose directory")
 }
+
+// Compose takes a leading ~ in what an extended file extends for its home
+// directory, and ~/../ leads from there to any file. Only the check would look
+// for a directory named ~.
+func TestAHomeDirectoryIsNotAPathInTheCompose(t *testing.T) {
+	f := newFixture(t)
+	f.put(t, "~/x.yml", plainYAML)
+	f.put(t, "src/~/x.yml", plainYAML)
+	for _, path := range []string{"~", "~/x.yml", "~/../x.yml", "~/../../etc/x.yml", "./~/x.yml", "../src/~/x.yml"} {
+		want := "home directory"
+		if strings.HasPrefix(path, "../") {
+			want = "is outside the Compose directory"
+		}
+		f.put(t, "src/mid.yml", "services: {m: {extends: {file: '"+path+"', service: a}}}\n")
+		f.checkStored(t, "nested "+path, "services: {web: {extends: {file: src/mid.yml, service: m}}}", want)
+		f.checkStored(t, "saved "+path, "services: {web: {extends: {file: '"+path+"', service: a}}}", want)
+		f.checkStored(t, "include "+path, "include: ['"+path+"']", want)
+	}
+	f.checkStored(t, "a ~ further on", "include: [src/~/x.yml]", "")
+	f.put(t, "src/a~.yml", plainYAML)
+	f.checkStored(t, "a ~ in a name", "include: [src/a~.yml]", "")
+}
+
+// Compose has read every file by the time the check runs, so one that is not
+// where the check looks for it was read from another place.
+func TestAFileTheCheckDoesNotFindIsRefused(t *testing.T) {
+	f := newFixture(t)
+	f.put(t, "src/nested.yml", "include: [gone.yml]\n")
+	f.put(t, "src/dir/x", "")
+	for _, stored := range []string{
+		"include: [src/gone.yml]",
+		"include: [src/nested.yml]",
+		"include: [src/dir]",
+		"services: {web: {extends: {file: src/gone.yml, service: a}}}",
+	} {
+		f.checkStored(t, stored, stored, "is not a file the policy can read")
+	}
+
+	// Compose leaves out the include of a file it only extends.
+	const extends = "services: {web: {extends: {file: src/base.yml, service: a}}}"
+	f.put(t, "src/base.yml", "include: [gone.yml, nested.yml]\n"+plainYAML)
+	f.checkStored(t, "an include that Compose does not read", extends, "")
+	f.checkStored(t, "and one that it does", "include: [src/nested.yml]\n"+extends, "is not a file the policy can read")
+	f.put(t, "src/base.yml", "include: [/etc/x.yml]\n"+plainYAML)
+	f.checkStored(t, "outside", extends, "is outside the Compose directory")
+}

@@ -91,7 +91,7 @@ type checker struct {
 	paths      *paths
 	violations []Violation
 	binds      []bindUse
-	followed   map[[2]string]bool // the files an include or extends led to
+	followed   map[followed]bool // the files an include or extends led to
 }
 
 type bindUse struct {
@@ -112,7 +112,7 @@ func Check(config []byte, stored string, r Rules) ([]Violation, error) {
 	if err := json.Unmarshal(composeconfig.Unescape(config), &doc); err != nil {
 		return nil, fmt.Errorf("read resolved config: %w", err)
 	}
-	c := &checker{rules: r, top: doc, services: map[string]map[string]any{}, paths: newPaths(r), followed: map[[2]string]bool{}}
+	c := &checker{rules: r, top: doc, services: map[string]map[string]any{}, paths: newPaths(r), followed: map[followed]bool{}}
 	for _, key := range slices.Sorted(maps.Keys(doc)) {
 		// A job is a Container too, for one.
 		if !slices.Contains(topKeys, key) && !strings.HasPrefix(key, "x-") && present(doc[key]) {

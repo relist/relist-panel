@@ -247,6 +247,9 @@ func mergeImage(web map[string]any) map[string]any {
 
 func TestStoredIncludeAndExtends(t *testing.T) {
 	f := newFixture(t)
+	for _, name := range []string{"other.yml", "sub/a.yml", "base.yml"} {
+		f.put(t, name, plainYAML)
+	}
 	raw := config(t, map[string]any{"image": "nginx"}, nil)
 	for stored, wantViolation := range map[string]bool{
 		"include: [other.yml]\nservices: {web: {image: nginx}}":                            false,
@@ -534,6 +537,9 @@ func TestIncludeInsideASourceFile(t *testing.T) {
 	}
 	write("src/a.yml", "include:\n  - path: b.yml\n    env_file: /var/lib/relist-panel/.composes/2/.env\n")
 	write("src/ok.yml", "include: [c.yml]\nservices: {x: {extends: {file: d.yml, service: x}}}\n")
+	write("src/b.yml", plainYAML)
+	write("src/c.yml", plainYAML)
+	write("src/d.yml", plainYAML)
 	raw := config(t, map[string]any{"image": "nginx"}, nil)
 	if violations, _ := Check(raw, "include: [src/a.yml]\nservices: {web: {image: nginx}}", f.rules); len(violations) == 0 {
 		t.Fatal("a nested include reading another Compose's .env passed")
