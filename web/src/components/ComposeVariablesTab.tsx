@@ -1,53 +1,61 @@
-import { Card, Tag, Tooltip, Typography } from 'antd';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { usePanel } from '../data/store';
 import type { Compose, ComposeVariable, Environment, VariableSet } from '../data/types';
-import { ComposeBindingsCard } from './ComposeBindingsCard';
-import { InfoTitle } from './primitives';
+import { fileServices } from './bindings-view';
+import { EveryServiceVariables } from './compose/EveryServiceVariables';
+import { VariableSetStrips } from './compose/VariableSetStrips';
 import { RedeployBanner } from './RedeployBanner';
-import { VariableSetsCard } from './VariableSetsCard';
-import { VariablesEditor } from './VariablesPanel';
-import { overrideHint } from './variables-view';
-
-const { Text } = Typography;
 
 /**
- * The Compose screen's Variables tab, three cards: this Compose's own
- * variables (they override an Environment Variable of the same key for this
- * Compose only), its Variable Sets, and the Service bindings. The variables
- * list is the page's (it also feeds the Editor tab's Environment card). The
- * sets are loaded here because the sets card and the bindings card share them.
- * Each write refreshes the Compose, so the banner follows `variablesChangedAt`.
+ * The Compose screen's Variables tab, two sheets: what every Service gets (the
+ * Compose's own variables over the Environment's), and the Variable Sets that
+ * go to some Services only. The Compose's own list is the page's, which also
+ * needs it for the full screen editor. Each write refreshes the Compose, so
+ * the banner follows `variablesChangedAt`.
  */
 export function ComposeVariablesTab({
   compose,
   deploying,
   environment,
+  environmentError,
+  environmentLoaded,
   loadError,
   onChanged,
   onDeploy,
   onError,
+  onReloadEnvironment,
   variables,
 }: {
   compose: Compose;
   deploying: boolean;
   environment: Environment;
+  /** Why the Environment's variables could not be loaded. */
+  environmentError?: string;
+  /** Whether `environment.variables` is its real list; the tree ships with it empty. */
+  environmentLoaded: boolean;
   /** Why the list could not be loaded, shown instead of the empty state. */
   loadError?: string;
   /** Called after a write, to refetch the list. */
   onChanged: () => void;
   onDeploy: () => void;
   onError: (reason: unknown) => void;
+  onReloadEnvironment: () => void;
   /** `undefined` while the first load is in flight. */
   variables?: ComposeVariable[];
 }) {
-  const { deleteComposeVariable, isPending, loadVariableSets, replaceComposeVariables, saveComposeVariable } = usePanel();
+  const { loadVariableSets } = usePanel();
   const composeId = compose.id;
   const [setsData, setSetsData] = useState<{ composeId: number; sets?: VariableSet[]; error?: string }>();
   const request = useRef(0);
+  const shown = useRef(composeId);
+  useEffect(() => {
+    shown.current = composeId;
+  }, [composeId]);
 
   const reloadSets = useCallback(async () => {
+    // A write that ends after the page moved to another Compose must not overtake that one's load.
+    if (shown.current !== composeId) return;
     const mine = ++request.current;
     try {
       const sets = await loadVariableSets(composeId);
@@ -65,71 +73,32 @@ export function ComposeVariablesTab({
   }, [reloadSets]);
 
   const current = setsData?.composeId === composeId ? setsData : undefined;
+  const services = useMemo(() => fileServices(compose.yamlContent), [compose.yamlContent]);
 
   return (
     <>
       <RedeployBanner compose={compose} deploying={deploying} onDeploy={onDeploy} />
-      <Card
-        size="small"
-        title={
-          <InfoTitle
-            info={
-              <>
-                Only for this Compose, usable as <Text code>{'${VAR}'}</Text> and given to every container. A key that is also an
-                Environment Variable overrides it here.
-              </>
-            }
-            title="Compose variables"
-          />
-        }
-        variant="outlined"
-      >
-        <VariablesEditor
-          annotate={(variable) => {
-            const hint = overrideHint(variable.key, environment.name, environment.variables);
-            return hint ? (
-              <Tooltip title={hint.detail}>
-                <Tag style={{ marginInlineEnd: 0 }}>{hint.label}</Tag>
-              </Tooltip>
-            ) : null;
-          }}
-          bare
-          deleteNote="The Environment Variable of the same key, if any, applies again on the next deploy."
-          description={null}
-          emptyDescription={
-            loadError
-              ? `Could not load this Compose's variables: ${loadError}`
-              : 'Values only this Compose needs, or that replace an Environment Variable for it.'
-          }
-          emptyTitle={loadError ? 'Variables unavailable' : 'No Compose variables yet'}
-          isDeleting={(variable) => isPending(`delete-compose-variable:${variable.id}`)}
-          loading={variables === undefined && !loadError}
-          noun="Compose variables"
-          onDelete={async (variable) => {
-            await deleteComposeVariable(compose.id, variable.id);
-            onChanged();
-          }}
-          onError={onError}
-          onReplace={async (rows, mode) => {
-            try {
-              await replaceComposeVariables(compose.id, rows, mode);
-            } finally {
-              // A replace that failed partway still wrote some rows: show what the server has.
-              onChanged();
-            }
-          }}
-          onSave={async (values, id) => {
-            await saveComposeVariable(compose.id, values, id);
-            onChanged();
-          }}
-          replacing={isPending(`bulk-compose-variables:${compose.id}`)}
-          saving={isPending(`save-compose-variable:${compose.id}`)}
-          title="Compose variables"
-          variables={variables ?? []}
-        />
-      </Card>
-      <VariableSetsCard compose={compose} error={current?.error} onError={onError} onReload={reloadSets} sets={current?.sets} />
-      <ComposeBindingsCard compose={compose} onChanged={() => void reloadSets()} onError={onError} sets={current?.sets} />
+      <EveryServiceVariables
+        compose={compose}
+        environment={environment}
+        environmentError={environmentError}
+        environmentLoaded={environmentLoaded}
+        loadError={loadError}
+        onChanged={onChanged}
+        onError={onError}
+        onReloadEnvironment={onReloadEnvironment}
+        services={services}
+        variables={variables}
+      />
+      <VariableSetStrips
+        compose={compose}
+        error={current?.error}
+        key={composeId}
+        onError={onError}
+        onReload={reloadSets}
+        services={services}
+        sets={current?.sets}
+      />
     </>
   );
 }

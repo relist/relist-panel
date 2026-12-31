@@ -360,7 +360,7 @@ describe('EnvironmentSection', () => {
     expect(screen.queryByText('hush')).toBeNull();
     expect(panel.loadEffectiveVariables).toHaveBeenCalledWith(7, 'web');
     await user.click(screen.getByRole('button', { name: 'See values' }));
-    expect(await screen.findByRole('dialog', { name: 'Effective env · web' })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: 'What web gets' })).toBeTruthy();
   });
 
   it('says it read the saved file while the draft is not saved', async () => {

@@ -136,32 +136,39 @@ export function pasteSecretFlags(
   }));
 }
 
-/**
- * The Environment Variable a Compose Variable overrides, if any: the one with
- * the same key. Matching is exact — keys are case-sensitive in `.env`.
- */
-export function overriddenVariable<T extends { key: string }>(key: string, environmentVariables: readonly T[]): T | undefined {
-  return environmentVariables.find((variable) => variable.key === key);
+/** One key a Compose gets: its own variable, the Environment's, or both, where its own wins. */
+export type MergedVariable<Own, Shared> = { key: string; own?: Own; environment?: Shared };
+
+/** What every Service of a Compose gets: its own variables first, then the Environment's others, each by key. */
+export function mergedVariables<Own extends { key: string }, Shared extends { key: string }>(
+  own: readonly Own[],
+  environment: readonly Shared[],
+): MergedVariable<Own, Shared>[] {
+  const shared = new Map(environment.map((variable) => [variable.key, variable]));
+  const mine = new Set(own.map((variable) => variable.key));
+  return [
+    ...visibleVariables([...own], '').map((variable) => ({ environment: shared.get(variable.key), key: variable.key, own: variable })),
+    ...visibleVariables([...environment], '')
+      .filter((variable) => !mine.has(variable.key))
+      .map((variable) => ({ environment: variable, key: variable.key })),
+  ];
 }
 
+const SHOWN_VALUE_LENGTH = 40;
+
 /**
- * The Compose Variables row's override mark, or `null` when nothing is
- * overridden: the tag's text, and the shadowed value for its tooltip. A
- * secret's value stays masked.
+ * What the Environment holds for a key this Compose sets itself, or `null` when
+ * it has none. The value is named only when neither side is secret.
  */
-export function overrideHint(
-  key: string,
+export function alsoSetIn(
+  row: MergedVariable<Pick<EnvironmentVariable, 'secret'>, Pick<EnvironmentVariable, 'secret' | 'value'>>,
   environmentName: string,
-  environmentVariables: readonly Pick<EnvironmentVariable, 'key' | 'secret' | 'value'>[],
-): { label: string; detail: string } | null {
-  const overridden = overriddenVariable(key, environmentVariables);
-  if (!overridden) {
-    return null;
-  }
-  return {
-    detail: `${environmentName}: ${overridden.secret ? '••••' : overridden.value}`,
-    label: `overrides ${environmentName}`,
-  };
+): string | null {
+  if (!row.own || !row.environment) return null;
+  if (row.own.secret || row.environment.secret) return `also set in ${environmentName}`;
+  const { value } = row.environment;
+  if (value === '') return `${environmentName} has an empty value`;
+  return `${environmentName} has ${value.length > SHOWN_VALUE_LENGTH ? `${value.slice(0, SHOWN_VALUE_LENGTH)}…` : value}`;
 }
 
 /** One key a deploy writes, with the layer that wins it. */

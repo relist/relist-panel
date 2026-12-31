@@ -254,14 +254,32 @@ export function ComposePage() {
     setNamesOpen(false);
   }, [composeId]);
 
-  // The Environment card and the full screen editor's rail read the
-  // Environment's variables; the tree ships with them unloaded.
+  // The Variables tab and the full screen editor's rail read the
+  // Environment's variables. The tree ships with an empty list, so the tab
+  // must know whether that is the real one.
   const variablesEnvironmentId = environment?.id;
-  useEffect(() => {
-    if (variablesEnvironmentId !== undefined) {
-      loadVariables(variablesEnvironmentId).catch(fail);
+  const [environmentVariables, setEnvironmentVariables] = useState<{ environmentId: number; error?: string }>();
+  const environmentVariablesRequest = useRef(0);
+  const reloadEnvironmentVariables = useCallback(async () => {
+    if (variablesEnvironmentId === undefined) {
+      return;
+    }
+    const environmentId = variablesEnvironmentId;
+    const mine = ++environmentVariablesRequest.current;
+    try {
+      await loadVariables(environmentId);
+      if (environmentVariablesRequest.current === mine) setEnvironmentVariables({ environmentId });
+    } catch (reason: unknown) {
+      if (environmentVariablesRequest.current === mine) {
+        setEnvironmentVariables({ environmentId, error: reason instanceof Error ? reason.message : 'Something went wrong' });
+      }
+      throw reason;
     }
   }, [loadVariables, variablesEnvironmentId]);
+  useEffect(() => {
+    reloadEnvironmentVariables().catch(fail);
+  }, [reloadEnvironmentVariables]);
+  const environmentVariablesAnswer = environmentVariables?.environmentId === variablesEnvironmentId ? environmentVariables : undefined;
 
   // This Compose's own variables: the Variables tab edits them and the
   // Environment card counts them, so the page owns the list. Keyed to its
@@ -270,8 +288,13 @@ export function ComposePage() {
   const [composeVariables, setComposeVariables] = useState<{ composeId: number; list?: ComposeVariable[]; error?: string }>();
   const composeVariablesRequest = useRef(0);
   const variablesComposeId = compose?.id;
+  const shownVariablesComposeId = useRef(variablesComposeId);
+  useEffect(() => {
+    shownVariablesComposeId.current = variablesComposeId;
+  }, [variablesComposeId]);
   const reloadComposeVariables = useCallback(() => {
-    if (variablesComposeId === undefined) {
+    // A write that ends after the page moved to another Compose must not overtake that one's load.
+    if (variablesComposeId === undefined || shownVariablesComposeId.current !== variablesComposeId) {
       return;
     }
     const id = variablesComposeId;
@@ -888,10 +911,15 @@ export function ComposePage() {
                 compose={compose}
                 deploying={isPending(`deploy:${compose.id}`)}
                 environment={environment}
+                environmentError={environmentVariablesAnswer?.error}
+                // A list from an earlier visit is a real one too, also when reading it again failed.
+                environmentLoaded={environment.variables.length > 0 || (environmentVariablesAnswer !== undefined && environmentVariablesAnswer.error === undefined)}
                 loadError={composeVariablesForCompose?.error}
                 onChanged={reloadComposeVariables}
                 onDeploy={() => void deploy()}
                 onError={fail}
+                // Its failure shows in the sheet itself.
+                onReloadEnvironment={() => void reloadEnvironmentVariables().catch(() => undefined)}
                 variables={composeVariablesForCompose?.list}
               />
             ),

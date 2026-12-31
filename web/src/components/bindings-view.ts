@@ -1,42 +1,46 @@
-import type { EffectiveVariable, ServiceBindings, VariableSet, VariableSource } from '../data/types';
+import { parsedServices } from '../data/source-view';
+import type { EffectiveVariable, ServiceBindings, VariableSource } from '../data/types';
 
 /**
- * View decisions for Variable Sets and Service bindings, pure so row grouping,
- * stale detection and the Effective env marks are testable without a component.
+ * View decisions for Variable Sets and Service bindings, pure so who gets
+ * a set and the marks of `EffectiveEnvModal` are testable without a component.
  * Precedence is never derived here: the server orders and labels the layers.
  */
 
-export type BindingRow = {
-  service: string;
-  setIds: number[];
-};
+/** The Services of the saved file; `readable` is false when it does not parse, so that nobody can tell. */
+export type FileServices = { names: string[]; readable: boolean };
 
-export type BindingRows = {
-  /** One row per Service in the saved YAML, in YAML order, bound or not. */
-  live: BindingRow[];
-  /** Bindings whose Service is no longer in the YAML; they can only be removed. */
-  stale: BindingRow[];
-};
-
-/** Groups the API's bindings against the saved YAML's Services. */
-export function bindingRows(services: readonly string[], bindings: readonly ServiceBindings[]): BindingRows {
-  const bound = new Map(bindings.map((binding) => [binding.service, binding.setIds]));
-  const declared = new Set(services);
-  return {
-    live: services.map((service) => ({ service, setIds: bound.get(service) ?? [] })),
-    stale: bindings
-      .filter((binding) => !declared.has(binding.service) && binding.setIds.length > 0)
-      .map((binding) => ({ service: binding.service, setIds: binding.setIds })),
-  };
+/**
+ * Reads them from the file, never from the Domains answer, which leaves out a
+ * Service with `network_mode`. One that only an `include:` brings in is not
+ * there: a deploy gives variables only to the Services this file declares.
+ */
+export function fileServices(yaml: string): FileServices {
+  const services = parsedServices(yaml);
+  return { names: Object.keys(services ?? {}), readable: services !== undefined };
 }
 
-/** The set's name for an id; an id the Compose no longer lists (a race with a delete) shows as `set #id`. */
-export function setName(sets: readonly Pick<VariableSet, 'id' | 'name'>[], id: number): string {
-  return sets.find((candidate) => candidate.id === id)?.name ?? `set #${id}`;
+/** Why there is no Service to choose, or `undefined` when there is one. */
+export function noServiceReason({ names, readable }: FileServices): string | undefined {
+  if (!readable) return 'The saved file is not valid YAML, so its Services are not known';
+  return names.length === 0 ? 'The saved file names no Service' : undefined;
 }
 
-export function entryCountLabel(count: number): string {
-  return `${count} ${count === 1 ? 'entry' : 'entries'}`;
+/** The Services that get a set, by name. */
+export function boundServices(setId: number, bindings: readonly ServiceBindings[]): string[] {
+  return bindings
+    .filter((binding) => binding.setIds.includes(setId))
+    .map((binding) => binding.service)
+    .sort((a, b) => a.localeCompare(b));
+}
+
+/** A Service's sets with one more, last, so that it wins. */
+export function withSet(setIds: readonly number[], setId: number): number[] {
+  return [...withoutSet(setIds, setId), setId];
+}
+
+export function withoutSet(setIds: readonly number[], setId: number): number[] {
+  return setIds.filter((id) => id !== setId);
 }
 
 export type SourceKind = 'environment' | 'compose' | 'set' | 'yaml';
@@ -45,16 +49,19 @@ export function sourceKind(source: VariableSource): SourceKind {
   return typeof source === 'string' ? source : 'set';
 }
 
-/** The tag text for a layer. A YAML key wins over everything, hence its own wording. */
-export function sourceLabel(source: VariableSource): string {
+/**
+ * Where a value is set, in the words of the Variables tab. A YAML key wins over
+ * everything, hence its own wording.
+ */
+export function sourceLabel(source: VariableSource, environment: string): string {
   if (typeof source !== 'string') return source.set.name;
   switch (source) {
     case 'environment':
-      return 'Environment';
+      return environment;
     case 'compose':
-      return 'Compose';
+      return 'This Compose';
     case 'yaml':
-      return 'set in YAML, wins';
+      return 'YAML (wins)';
   }
 }
 
@@ -75,8 +82,13 @@ export function effectiveRows(variables: readonly EffectiveVariable[]): Effectiv
   }));
 }
 
-/** The delete confirmation's consequence line, naming the Services the set unbinds from. */
-export function deleteSetNote(boundServices: readonly string[]): string {
-  if (boundServices.length === 0) return 'Its entries are deleted with it.';
-  return `Unbinds it from ${boundServices.join(', ')}. Takes effect on the next deploy.`;
+/** "api", "api and worker", "api, worker and cron". */
+export function nameList(names: readonly string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/** What deleting a set does, naming the Services that lose it. */
+export function deleteSetNote(set: string, services: readonly string[]): string {
+  if (services.length === 0) return 'Its variables are deleted with it.';
+  return `${nameList(services)} ${services.length === 1 ? 'loses' : 'lose'} the variables of ${set} on the next deploy.`;
 }

@@ -1,9 +1,9 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { Panel, runId, sandbox } from '../lib/sandbox.js';
 
 // The Compose screen's Editor tab is one sheet, and an ordinary Service fits
-// one 1440x900 screen (docs/GUIDELINES.md 4.6). The Compose is the one its
-// design was measured on.
+// one 1440x900 screen; its Variables tab is two (docs/GUIDELINES.md 4.6). The
+// Compose is the one the design was measured on.
 
 const YAML = `services:
   web:
@@ -114,6 +114,52 @@ test.describe('at 1440x900', () => {
     await expect(page.locator('.monaco-editor').first()).toContainText('processed job');
     await expect(page.getByRole('heading', { name: 'worker', exact: true })).toBeVisible();
   });
+
+  test('says where each variable is set, and gives a Variable Set to one Service', async ({ page }) => {
+    await open(page);
+    await page.getByRole('tab', { name: 'Variables' }).click();
+    const tab = page.getByRole('tabpanel', { name: 'Variables' });
+    await expect(tab.getByText('4 variables', { exact: true })).toBeVisible();
+
+    // A key of the Environment that this Compose sets too stays one row.
+    await tab.getByRole('button', { name: /Add variable/ }).click();
+    const add = page.getByRole('dialog', { name: 'New Variable' });
+    await add.getByLabel('Key').fill('LOG_LEVEL');
+    await add.getByLabel('Value').fill('debug');
+    await add.getByRole('button', { name: 'Add Variable' }).click();
+    await expect(tab.getByRole('row', { name: /LOG_LEVEL/ })).toContainText('This Compose (production has info)');
+    await expect(tab.getByText('4 variables', { exact: true })).toBeVisible();
+    await expect(tab.getByText('postgres://db')).toHaveCount(0);
+
+    // Two sets for one Service: the one given last wins, until the order changes.
+    for (const [name, value] of [['shared', 'text'], ['jobs', 'json']]) {
+      await tab.getByRole('button', { name: /New Variable Set/ }).click();
+      const create = page.getByRole('dialog', { name: 'New Variable Set' });
+      await create.getByLabel('Name').fill(name);
+      await create.getByRole('button', { name: 'Create' }).click();
+      const set = tab.getByRole('region', { name, exact: true });
+      await set.getByRole('button', { name: `Add variable to ${name}` }).click();
+      await page.getByRole('dialog', { name: 'New Variable' }).getByLabel('Key').fill('LOG_FORMAT');
+      await page.getByRole('dialog', { name: 'New Variable' }).getByLabel('Value').fill(value);
+      await page.getByRole('dialog', { name: 'New Variable' }).getByRole('button', { name: 'Add Variable' }).click();
+      await expect(set.getByRole('row', { name: /LOG_FORMAT/ })).toContainText(value);
+      await set.getByRole('button', { name: `Add a Service to ${name}` }).click();
+      await page.getByRole('menuitem', { name: 'worker', exact: true }).last().click();
+      await expect(set.getByRole('button', { name: `Stop giving ${name} to worker` })).toBeVisible();
+    }
+    await expect(tab.getByText('worker reads shared, then jobs. The last one wins.')).toBeVisible();
+    await tab.getByRole('button', { name: 'Change order for worker' }).click();
+    const order = page.getByRole('dialog', { name: 'Order of the Variable Sets for worker' });
+    await order.getByRole('button', { name: 'Move jobs up' }).click();
+    await order.getByRole('button', { name: 'Save order' }).click();
+    await expect(tab.getByText('worker reads jobs, then shared. The last one wins.')).toBeVisible();
+
+    // The server agrees: worker gets the value of the last one, web gets neither.
+    const effective = (service: string) =>
+      panel.json<{ key: string; value: string }[]>('GET', `${composePath}/services/${service}/effective-variables`);
+    expect((await effective('worker')).find((variable) => variable.key === 'LOG_FORMAT')?.value).toBe('text');
+    expect((await effective('web')).map((variable) => variable.key)).not.toContain('LOG_FORMAT');
+  });
 });
 
 for (const [width, height] of [[992, 900], [768, 1000], [390, 844]]) {
@@ -134,6 +180,39 @@ for (const [width, height] of [[992, 900], [768, 1000], [390, 844]]) {
       await fits(await page.getByRole('button', { name: 'More for web' }).boundingBox());
       const clipped = await row(page, 'Who can reach it').locator('.rp-setting-switch').evaluate((el) => el.scrollWidth > el.clientWidth);
       expect(clipped).toBe(false);
+
+      await page.getByRole('tab', { name: 'Variables' }).click();
+      const variables = (await page.getByRole('tabpanel', { name: 'Variables' }).locator('.ant-card').first().boundingBox())!;
+      // Measured once the strips are drawn: their chips are the widest thing on a phone.
+      await expect(page.getByRole('region').getByRole('button', { name: /^Stop giving/ }).first()).toBeVisible();
+      expect(await sideways(page)).toBe(false);
+      // What changes a variable never scrolls away.
+      const tab = page.getByRole('tabpanel', { name: 'Variables' });
+      const inside = async (parts: Locator, box: { width: number; x: number }) => {
+        expect(await parts.count()).toBeGreaterThan(0);
+        for (const part of await parts.all()) {
+          const { width: w, x } = (await part.boundingBox())!;
+          expect(x).toBeGreaterThanOrEqual(box.x);
+          expect(x + w).toBeLessThanOrEqual(box.x + box.width);
+        }
+      };
+      await inside(tab.getByRole('button', { name: /^(Edit|Delete) [A-Z_]+$/ }), variables);
+      if (width < 768) {
+        // On a phone neither do a value and where it is set, here and in what a Service gets.
+        await expect(tab.getByRole('row', { name: /SMTP_HOST/ })).toContainText('Set in: production');
+        await inside(tab.getByRole('button', { name: 'Copy value' }), variables);
+        await tab.getByRole('button', { name: /What a Service gets/ }).click();
+        await page.getByRole('menuitem', { name: 'worker', exact: true }).last().click();
+        const gets = page.getByRole('dialog', { name: 'What worker gets' });
+        await expect(gets.getByRole('row', { name: /SMTP_HOST/ })).toContainText('Set in: production');
+        // It grows as it opens: measure it once it is as wide as the window lets it be.
+        await expect.poll(async () => (await gets.boundingBox())!.width).toBeGreaterThan(width - 40);
+        const dialogBox = (await gets.boundingBox())!;
+        await inside(gets.getByRole('button', { name: 'Copy value' }), dialogBox);
+        await inside(gets.getByRole('row').locator('.ant-tag'), dialogBox);
+        await gets.getByRole('button', { name: 'Close' }).last().click();
+        await expect(gets).toBeHidden();
+      }
     });
   });
 }

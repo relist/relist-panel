@@ -159,9 +159,54 @@ body {
   overflow-x: auto;
 }
 
+/* A line of text across a sheet, and a Variable Set's own head: a hairline parts each from what is above. */
+.rp-sheet-line {
+  border-top: 1px solid var(--ant-color-border-secondary);
+  overflow-wrap: anywhere;
+  padding: 9px 24px;
+}
+
+.rp-sheet-strip {
+  background: var(--ant-color-fill-quaternary);
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+/* The table's text starts and ends where the sheet's does. */
+.rp-variables {
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.rp-variables .ant-table-cell:first-child {
+  padding-inline-start: 24px !important;
+}
+
+.rp-variables .ant-table-cell:last-child {
+  padding-inline-end: 24px !important;
+}
+
+/* What follows a table brings its own hairline. */
+.rp-variables .ant-table-tbody > .ant-table-row:last-child > .ant-table-cell {
+  border-bottom: 0;
+}
+
 @container (max-width: 600px) {
-  .rp-sheet-head {
+  .rp-sheet-head,
+  .rp-sheet-line {
     padding-inline: 16px;
+  }
+
+  .rp-variables .ant-table-cell:first-child {
+    padding-inline-start: 16px !important;
+  }
+
+  .rp-variables .ant-table-cell:last-child {
+    padding-inline-end: 16px !important;
+  }
+
+  /* On their own line, buttons without a border start where the title does. */
+  .rp-sheet-head-tools > .ant-btn-text:first-child,
+  .rp-sheet-head-tools > :first-child:not(.ant-btn) > .ant-btn-text {
+    margin-inline-start: -16px;
   }
 
   .rp-setting {
@@ -208,25 +253,5 @@ body {
 
   .rp-deployments-date-popup .ant-picker-panels {
     flex-direction: column;
-  }
-}
-
-/*
- * A bare variable list (the Compose page) keeps its row actions out of sight until the row is
- * pointed at or an action has focus; without hover (touch) they always show.
- */
-.rp-row-actions {
-  opacity: 0;
-  transition: opacity 0.15s ease;
-}
-
-.ant-table-row:hover .rp-row-actions,
-.rp-row-actions:focus-within {
-  opacity: 1;
-}
-
-@media (hover: none) {
-  .rp-row-actions {
-    opacity: 1;
   }
 }

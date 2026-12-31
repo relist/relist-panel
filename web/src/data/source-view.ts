@@ -1,4 +1,4 @@
-import { isMap, parseDocument } from 'yaml';
+import { parseDocument } from 'yaml';
 
 import type { ComposeSource, Deployment } from './types';
 
@@ -42,16 +42,24 @@ export function sourceCardState(src: ComposeSource | null, lastBuilt: Deployment
   };
 }
 
+/** The `services:` of a Compose YAML with its merge keys (`<<`) applied, as a deploy reads them; `undefined` when the YAML does not parse. */
+export function parsedServices(yaml: string): Record<string, unknown> | undefined {
+  const doc = parseDocument(yaml, { merge: true });
+  if (doc.errors.length > 0) return undefined;
+  try {
+    const services = (doc.toJS() as { services?: unknown } | null)?.services;
+    return typeof services === 'object' && services !== null && !Array.isArray(services) ? (services as Record<string, unknown>) : {};
+  } catch {
+    // An alias that points nowhere, or far too many of them.
+    return undefined;
+  }
+}
+
 /** Names of the Services in a Compose YAML, optionally only those with `build:`; empty when the YAML does not parse. */
 export function yamlServices(yaml: string, onlyBuilt = false): string[] {
-  const doc = parseDocument(yaml);
-  const services = doc.get('services');
-  if (doc.errors.length > 0 || !isMap(services)) {
-    return [];
-  }
-  return services.items
-    .map((item) => String(item.key))
-    .filter((name) => !onlyBuilt || doc.hasIn(['services', name, 'build']));
+  return Object.entries(parsedServices(yaml) ?? {})
+    .filter(([, service]) => !onlyBuilt || (typeof service === 'object' && service !== null && 'build' in service))
+    .map(([name]) => name);
 }
 
 /** `owner/repo` from `git@host:owner/repo.git` or `ssh://git@host:port/owner/repo.git`; the URL itself when it has no two path segments. */

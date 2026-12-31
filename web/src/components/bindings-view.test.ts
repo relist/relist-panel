@@ -1,60 +1,63 @@
 import { describe, expect, it } from 'vitest';
 
 import type { EffectiveVariable } from '../data/types';
-import { bindingRows, effectiveRows, entryCountLabel, setName, sourceKind, sourceLabel, deleteSetNote } from './bindings-view';
+import { boundServices, deleteSetNote, effectiveRows, fileServices, noServiceReason, sourceKind, sourceLabel, withoutSet, withSet } from './bindings-view';
 
-describe('bindingRows', () => {
-  it('gives every YAML Service a row, in YAML order, bound or not', () => {
-    const { live, stale } = bindingRows(['web', 'db', 'cache'], [{ service: 'db', setIds: [3, 1] }]);
-    expect(live).toEqual([
-      { service: 'web', setIds: [] },
-      { service: 'db', setIds: [3, 1] },
-      { service: 'cache', setIds: [] },
-    ]);
-    expect(stale).toEqual([]);
+describe('fileServices', () => {
+  it('names every Service of the file, one with network_mode too', () => {
+    expect(fileServices('services:\n  web: {}\n  vpn:\n    network_mode: host\n')).toEqual({ names: ['web', 'vpn'], readable: true });
   });
 
-  it('keeps binding order, which is the order of the ids', () => {
-    expect(bindingRows(['web'], [{ service: 'web', setIds: [9, 2, 5] }]).live[0].setIds).toEqual([9, 2, 5]);
+  it('leaves out what only an include brings in, because a deploy gives it no set', () => {
+    expect(fileServices('include:\n  - db.yml\nservices:\n  web: {}\n')).toEqual({ names: ['web'], readable: true });
   });
 
-  it('puts bindings for Services missing from the YAML in stale', () => {
-    const { live, stale } = bindingRows(['web'], [
-      { service: 'web', setIds: [1] },
-      { service: 'worker', setIds: [2] },
-    ]);
-    expect(live.map((row) => row.service)).toEqual(['web']);
-    expect(stale).toEqual([{ service: 'worker', setIds: [2] }]);
+  it('tells a file without Services from one that cannot be read', () => {
+    expect(fileServices('')).toEqual({ names: [], readable: true });
+    expect(fileServices('services: [')).toEqual({ names: [], readable: false });
+    expect(noServiceReason(fileServices(''))).toBe('The saved file names no Service');
+    expect(noServiceReason(fileServices('services: ['))).toBe('The saved file is not valid YAML, so its Services are not known');
+    expect(noServiceReason(fileServices('services:\n  web: {}\n'))).toBeUndefined();
+  });
+});
+
+describe('who gets a set', () => {
+  const bindings = [
+    { service: 'worker', setIds: [3, 1] },
+    { service: 'api', setIds: [1] },
+    { service: 'web', setIds: [] },
+  ];
+
+  it('names the Services of a set, by name', () => {
+    expect(boundServices(1, bindings)).toEqual(['api', 'worker']);
+    expect(boundServices(3, bindings)).toEqual(['worker']);
+    expect(boundServices(9, bindings)).toEqual([]);
   });
 
-  it('does not report an empty binding of a removed Service as stale', () => {
-    expect(bindingRows([], [{ service: 'gone', setIds: [] }]).stale).toEqual([]);
+  it('adds a set last, so that it wins, and never twice', () => {
+    expect(withSet([3, 1], 2)).toEqual([3, 1, 2]);
+    expect(withSet([3, 1], 3)).toEqual([1, 3]);
   });
 
-  it('has nothing at all for a Compose without Services or bindings', () => {
-    expect(bindingRows([], [])).toEqual({ live: [], stale: [] });
+  it('takes one set out and keeps the order of the others', () => {
+    expect(withoutSet([3, 1, 2], 1)).toEqual([3, 2]);
+    expect(withoutSet([3], 9)).toEqual([3]);
+  });
+
+  it('says what deleting a set does to the Services that get it', () => {
+    expect(deleteSetNote('db', [])).toBe('Its variables are deleted with it.');
+    expect(deleteSetNote('db', ['api'])).toBe('api loses the variables of db on the next deploy.');
+    expect(deleteSetNote('db', ['api', 'worker'])).toBe('api and worker lose the variables of db on the next deploy.');
+    expect(deleteSetNote('db', ['api', 'cron', 'worker'])).toBe('api, cron and worker lose the variables of db on the next deploy.');
   });
 });
 
 describe('labels', () => {
-  it('looks a set up by id and falls back for an unknown one', () => {
-    expect(setName([{ id: 1, name: 'db' }], 1)).toBe('db');
-    expect(setName([{ id: 1, name: 'db' }], 4)).toBe('set #4');
-  });
-
-  it('writes compose/service and singular or plural entries', () => {
-    expect(deleteSetNote([])).toBe('Its entries are deleted with it.');
-    expect(deleteSetNote(['api', 'worker'])).toBe('Unbinds it from api, worker. Takes effect on the next deploy.');
-    expect(entryCountLabel(1)).toBe('1 entry');
-    expect(entryCountLabel(0)).toBe('0 entries');
-    expect(entryCountLabel(3)).toBe('3 entries');
-  });
-
-  it('labels each source layer', () => {
-    expect(sourceLabel('environment')).toBe('Environment');
-    expect(sourceLabel('compose')).toBe('Compose');
-    expect(sourceLabel('yaml')).toBe('set in YAML, wins');
-    expect(sourceLabel({ set: { id: 2, name: 'db' } })).toBe('db');
+  it('labels each source layer as the Variables tab does', () => {
+    expect(sourceLabel('environment', 'production')).toBe('production');
+    expect(sourceLabel('compose', 'production')).toBe('This Compose');
+    expect(sourceLabel('yaml', 'production')).toBe('YAML (wins)');
+    expect(sourceLabel({ set: { id: 2, name: 'db' } }, 'production')).toBe('db');
     expect(sourceKind({ set: { id: 2, name: 'db' } })).toBe('set');
     expect(sourceKind('compose')).toBe('compose');
   });
