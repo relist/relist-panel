@@ -5,8 +5,9 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { App, ConfigProvider } from 'antd';
 import { MemoryRouter } from 'react-router';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Compose, ComposeVariable, Environment } from '../../data/types';
+import { wideWindow } from '../../test/viewport';
 import { EveryServiceVariables } from './EveryServiceVariables';
 
 const panel = vi.hoisted(() => ({
@@ -65,6 +66,10 @@ describe('EveryServiceVariables', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     panel.isPending.mockReturnValue(false);
+    wideWindow();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it("lists this Compose's variables, then the Environment's, and counts a key set in both once", () => {
@@ -184,10 +189,62 @@ describe('EveryServiceVariables', () => {
     expect(await within(dialog).findByText('DB_PASSWORD')).toBeTruthy();
     expect(panel.loadEffectiveVariables).toHaveBeenCalledWith(7, 'worker');
     expect(within(dialog).queryByText('hunter2')).toBeNull();
-    expect(within(dialog).getByText('overridden by YAML')).toBeTruthy();
-    expect(within(dialog).getByText('set in YAML, wins')).toBeTruthy();
+    // The words of the table behind it, so that both say where a value is set in the same way.
+    expect(within(dialog).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Key', 'Value', 'Set in', 'Overrides']);
+    const [merged, secret, yaml] = Array.from(dialog.querySelectorAll('.ant-table-row')).map((line) => Array.from(line.querySelectorAll('td')).map((cell) => cell.textContent));
+    expect(merged).toEqual(['LOG_LEVEL', 'debug', 'This Composeoverridden by YAML', 'production']);
+    expect(secret[2]).toBe('db');
+    expect(yaml.slice(0, 3)).toEqual(['LOG_LEVEL', 'defined in the YAML', 'YAML (wins)']);
+    expect(within(dialog).getByText(/A value of this Compose wins over production's, and a Variable Set wins over both\./)).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Reveal value' }));
     expect(within(dialog).getByText('hunter2')).toBeTruthy();
+  });
+
+  describe('in a narrow window', () => {
+    beforeEach(() => {
+      vi.mocked(window.matchMedia).mockRestore();
+    });
+
+    it('puts the value and where it is set under the key, with nothing to scroll to', async () => {
+      const user = userEvent.setup();
+      renderSheet({
+        environment: environment([envVar(1, 'LOG_LEVEL', 'info'), envVar(2, 'SMTP_HOST', 'smtp.example.com')]),
+        variables: [own(1, 'LOG_LEVEL', 'debug'), own(2, 'DB_PASSWORD', 'p4ssw0rd', true)],
+      });
+      const table = screen.getByRole('table');
+      expect(within(table).queryAllByRole('columnheader')).toHaveLength(0);
+      expect(keys()).toEqual([
+        'DB_PASSWORD••••••••Set in: This Compose',
+        'LOG_LEVELdebugSet in: This Compose (production has info)',
+        'SMTP_HOSTsmtp.example.comSet in: production',
+      ]);
+      // No box of its own to scroll in, and no column pinned over the values.
+      expect(table.style.width).toBe('');
+      expect(document.querySelector('.ant-table-cell-fix')).toBeNull();
+      expect(within(row('LOG_LEVEL')).getByRole('button', { name: 'Delete LOG_LEVEL' })).toBeTruthy();
+      await user.click(within(row('DB_PASSWORD')).getByRole('button', { name: 'Reveal value' }));
+      expect(row('DB_PASSWORD').textContent).toContain('p4ssw0rd');
+    });
+
+    it('does the same in what a Service gets', async () => {
+      panel.loadEffectiveVariables.mockResolvedValue([
+        { key: 'LOG_LEVEL', overrides: ['environment', 'yaml'], secret: false, source: 'compose', value: 'debug' },
+        { key: 'TZ', overrides: [], secret: false, source: 'environment', value: 'UTC' },
+        { key: 'LOG_LEVEL', overrides: [], secret: false, source: 'yaml', value: '' },
+      ]);
+      const user = userEvent.setup();
+      renderSheet();
+      await user.click(screen.getByRole('button', { name: /What a Service gets/ }));
+      await user.click(await screen.findByRole('menuitem', { name: 'web' }));
+      const dialog = await screen.findByRole('dialog');
+      await within(dialog).findByText('TZ');
+      expect(within(dialog).queryAllByRole('columnheader')).toHaveLength(0);
+      expect(Array.from(dialog.querySelectorAll('.ant-table-row')).map((line) => line.textContent)).toEqual([
+        'LOG_LEVELdebugSet in: This Composeoverridden by YAMLOverrides: production',
+        'TZUTCSet in: production',
+        'LOG_LEVELdefined in the YAMLSet in: YAML (wins)',
+      ]);
+    });
   });
 
   it('disables every change for a role that cannot edit', () => {

@@ -203,7 +203,7 @@ export function EveryServiceVariables({
       )}
       {dialogs}
       <ConfigProvider componentDisabled={false}>
-        <EffectiveEnvModal composeId={compose.id} onClose={() => setEffectiveFor(undefined)} service={effectiveFor} />
+        <EffectiveEnvModal composeId={compose.id} environment={environment.name} onClose={() => setEffectiveFor(undefined)} service={effectiveFor} />
       </ConfigProvider>
     </Card>
   );

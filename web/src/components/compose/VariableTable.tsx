@@ -1,17 +1,21 @@
 import { DeleteOutlined, SearchOutlined } from '@ant-design/icons';
-import { App, Button, Flex, Input, Popconfirm, Table, Typography } from 'antd';
+import { App, Button, Flex, Grid, Input, Popconfirm, Table, Typography } from 'antd';
 import { useState, type ReactNode } from 'react';
 
 import { CODE_FONT_STACK } from '../../app/theme';
 import { ValueCell } from '../VariablesPanel';
 import { TextButton } from './SettingRow';
+import { StackedVariable } from './StackedVariable';
 
 /** How many rows a list holds before it offers the key filter. */
 export const FILTER_THRESHOLD = 10;
 
 type Row = { id: number; key: string; secret: boolean; value: string };
 
-/** A list of variables on the Variables tab: key, value, where it is set when that varies, and its actions. */
+/**
+ * A list of variables on the Variables tab: key, value, where it is set when
+ * that varies, and its actions. In a narrow window the first three share a cell.
+ */
 export function VariableTable<T extends Row>({
   actions,
   label,
@@ -27,6 +31,7 @@ export function VariableTable<T extends Row>({
   rows: T[];
   setIn?(row: T): ReactNode;
 }) {
+  const narrow = Grid.useBreakpoint().md === false;
   const [query, setQuery] = useState('');
   const filtering = rows.length > FILTER_THRESHOLD;
   const needle = filtering ? query.trim().toLowerCase() : '';
@@ -52,24 +57,39 @@ export function VariableTable<T extends Row>({
         aria-label={label}
         className="rp-variables"
         columns={[
-          {
-            key: 'key',
-            render: (_, row) => <Typography.Text style={{ fontFamily: CODE_FONT_STACK, fontSize: 12, whiteSpace: 'nowrap' }}>{row.key}</Typography.Text>,
-            title: 'Key',
-            width: '24%',
-          },
-          { key: 'value', render: (_, row) => <ValueCell variable={row} />, title: 'Value', width: setIn ? '32%' : undefined },
-          ...(setIn ? [{ key: 'setIn', render: (_: unknown, row: T) => setIn(row), title: 'Set in' }] : []),
+          ...(narrow
+            ? [
+                {
+                  key: 'variable',
+                  render: (_: unknown, row: T) => (
+                    <StackedVariable name={row.key} value={<ValueCell variable={row} />}>
+                      {setIn && <>Set in: {setIn(row)}</>}
+                    </StackedVariable>
+                  ),
+                },
+              ]
+            : [
+                {
+                  key: 'key',
+                  render: (_: unknown, row: T) => <Typography.Text style={{ fontFamily: CODE_FONT_STACK, fontSize: 12, whiteSpace: 'nowrap' }}>{row.key}</Typography.Text>,
+                  title: 'Key',
+                  width: '24%',
+                },
+                { key: 'value', render: (_: unknown, row: T) => <ValueCell variable={row} />, title: 'Value', width: setIn ? '32%' : undefined },
+                ...(setIn ? [{ key: 'setIn', render: (_: unknown, row: T) => setIn(row), title: 'Set in' }] : []),
+              ]),
           // Always in sight, also when the table scrolls in its own box.
-          { align: 'end' as const, fixed: 'end' as const, key: 'actions', render: (_, row) => actions(row), title: <span aria-label="Actions" />, width: 110 },
+          { align: 'end' as const, fixed: narrow ? undefined : ('end' as const), key: 'actions', render: (_: unknown, row: T) => actions(row), title: <span aria-label="Actions" />, width: 110 },
         ]}
         dataSource={shown}
         locale={{ emptyText: <Typography.Text type="secondary">No keys match “{query}”.</Typography.Text> }}
         pagination={false}
         rowKey={rowId}
-        // In a narrow window the table scrolls in its own box, not the page.
-        scroll={{ x: 'max-content' }}
+        // A long value scrolls the table in its own box, not the page. In a narrow window it wraps.
+        scroll={narrow ? undefined : { x: 'max-content' }}
+        showHeader={!narrow}
         size="small"
+        tableLayout={narrow ? 'fixed' : undefined}
       />
     </>
   );

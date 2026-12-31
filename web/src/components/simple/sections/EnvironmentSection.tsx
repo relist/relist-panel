@@ -119,7 +119,7 @@ export function EnvironmentSection({
           </Tag>
         ))}
       </Flex>
-      <EffectiveEnvModal composeId={composeId} onClose={() => setShowing(false)} service={showing ? service : undefined} />
+      <EffectiveEnvModal composeId={composeId} environment={environment} onClose={() => setShowing(false)} service={showing ? service : undefined} />
     </SettingRow>
   );
 }

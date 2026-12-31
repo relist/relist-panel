@@ -277,12 +277,15 @@ is a card without padding; lines and tables in it are parted by hairlines.
      db-credentials on the next deploy."
 
 Both tables mask as §4.5 does, without its `secret` / `plain` tag (the mask and its eye already tell), and offer the
-key filter only above ten rows. In a narrow window they scroll in their own box, with Edit and Delete always in sight.
+key filter only above ten rows. A long value scrolls them in their own box, with Edit and Delete always in sight. Below
+`md` there is nothing to scroll to: each variable is one cell with its key, the value under it, and then "Set in: …"
+(`StackedVariable`), beside Edit and Delete, and the table has no header row.
 A list that could not be loaded says so in its sheet, with **Try again**; the Compose's own variables stay when only the
 Environment's are missing, without a count. **What a Service gets** lists the Services of the file and opens `EffectiveEnvModal`
-("What web gets"), for every role: the winning value per key, its source (Environment, Compose, or a set), the layers
-it shadows, and the file's own `environment:` keys as `defined in the YAML` rows, with an `overridden by YAML` tag on
-a merged row whose key the file also sets.
+("What web gets"), for every role: the winning value per key, "Set in" in the words of the table above (the Environment's
+name, "This Compose", or a set's name), the layers it overrides, and the file's own `environment:` keys as
+`defined in the YAML` rows, set in "YAML (wins)", with an `overridden by YAML` tag on a merged row whose key the file
+also sets. Below `md` it stacks as the tables do.
 
 The "changes apply on the next deploy" banner, shared with Domains, shows when a Compose Variable, a domain, a
 binding, or an entry of a bound Variable Set changed since the last deploy (a set rename does not count). No text in

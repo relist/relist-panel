@@ -49,16 +49,19 @@ export function sourceKind(source: VariableSource): SourceKind {
   return typeof source === 'string' ? source : 'set';
 }
 
-/** The tag text for a layer. A YAML key wins over everything, hence its own wording. */
-export function sourceLabel(source: VariableSource): string {
+/**
+ * Where a value is set, in the words of the Variables tab. A YAML key wins over
+ * everything, hence its own wording.
+ */
+export function sourceLabel(source: VariableSource, environment: string): string {
   if (typeof source !== 'string') return source.set.name;
   switch (source) {
     case 'environment':
-      return 'Environment';
+      return environment;
     case 'compose':
-      return 'Compose';
+      return 'This Compose';
     case 'yaml':
-      return 'set in YAML, wins';
+      return 'YAML (wins)';
   }
 }
 
