@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { Panel, runId, sandbox } from '../lib/sandbox.js';
 
 // The Compose screen's Editor tab is one sheet, and an ordinary Service fits
@@ -186,11 +186,32 @@ for (const [width, height] of [[992, 900], [768, 1000], [390, 844]]) {
       // Measured once the strips are drawn: their chips are the widest thing on a phone.
       await expect(page.getByRole('region').getByRole('button', { name: /^Stop giving/ }).first()).toBeVisible();
       expect(await sideways(page)).toBe(false);
-      // The tables scroll in their own boxes; what changes a variable never scrolls away.
-      for (const tool of await page.getByRole('button', { name: /^(Edit|Delete) [A-Z_]+$/ }).all()) {
-        const { width: w, x } = (await tool.boundingBox())!;
-        expect(x).toBeGreaterThanOrEqual(variables.x);
-        expect(x + w).toBeLessThanOrEqual(variables.x + variables.width);
+      // What changes a variable never scrolls away.
+      const tab = page.getByRole('tabpanel', { name: 'Variables' });
+      const inside = async (parts: Locator, box: { width: number; x: number }) => {
+        expect(await parts.count()).toBeGreaterThan(0);
+        for (const part of await parts.all()) {
+          const { width: w, x } = (await part.boundingBox())!;
+          expect(x).toBeGreaterThanOrEqual(box.x);
+          expect(x + w).toBeLessThanOrEqual(box.x + box.width);
+        }
+      };
+      await inside(tab.getByRole('button', { name: /^(Edit|Delete) [A-Z_]+$/ }), variables);
+      if (width < 768) {
+        // On a phone neither do a value and where it is set, here and in what a Service gets.
+        await expect(tab.getByRole('row', { name: /SMTP_HOST/ })).toContainText('Set in: production');
+        await inside(tab.getByRole('button', { name: 'Copy value' }), variables);
+        await tab.getByRole('button', { name: /What a Service gets/ }).click();
+        await page.getByRole('menuitem', { name: 'worker', exact: true }).last().click();
+        const gets = page.getByRole('dialog', { name: 'What worker gets' });
+        await expect(gets.getByRole('row', { name: /SMTP_HOST/ })).toContainText('Set in: production');
+        // It grows as it opens: measure it once it is as wide as the window lets it be.
+        await expect.poll(async () => (await gets.boundingBox())!.width).toBeGreaterThan(width - 40);
+        const dialogBox = (await gets.boundingBox())!;
+        await inside(gets.getByRole('button', { name: 'Copy value' }), dialogBox);
+        await inside(gets.getByRole('row').locator('.ant-tag'), dialogBox);
+        await gets.getByRole('button', { name: 'Close' }).last().click();
+        await expect(gets).toBeHidden();
       }
     });
   });
