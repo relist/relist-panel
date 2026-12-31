@@ -46,6 +46,7 @@ func OpenAndMigrate(databasePath string) (*sql.DB, error) {
 		db.Close()
 		return nil, err
 	}
+	closeDirectory(db, filepath.Dir(databasePath))
 	return db, nil
 }
 

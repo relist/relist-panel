@@ -1,8 +1,10 @@
 package database
 
 import (
+	"bytes"
 	"database/sql"
 	"io/fs"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -105,15 +107,97 @@ func TestLeftoverJournalsAreMadePrivate(t *testing.T) {
 	}
 }
 
+func captureLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	return &buf
+}
+
+// The directory holds a Compose from before .composes, whose Project directory
+// has any name, and what a disk of its own has.
+func TestTheOwnDirectoryIsClosedAndTheLogSaysSo(t *testing.T) {
+	dir, path := openedDirectory(t, "shop", ".composes", ".traefik", "lost+found")
+	logged := captureLog(t)
+	db, err := OpenAndMigrate(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if got := modeOf(t, dir).Perm(); got != 0o750 {
+		t.Errorf("data directory = %o, want 750", got)
+	}
+	if want := "closed " + dir + " to this host's other accounts: mode 0755 is now 0750"; !strings.Contains(logged.String(), want) {
+		t.Errorf("log = %q, want %q", logged, want)
+	}
+}
+
+// RELIST_DATA_DIR may be a disk that other services use: closing it would cut
+// them off at every start of the panel.
+func TestASharedDirectoryStaysOpen(t *testing.T) {
+	dir, path := openedDirectory(t, "shop", ".composes", "media")
+	for range 2 {
+		logged := captureLog(t)
+		db, err := OpenAndMigrate(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		db.Close()
+		for name, want := range map[string]fs.FileMode{"": 0o755, "media": 0o755, ".composes": 0o750, "shop": 0o750, "panel.db": 0o600} {
+			if got := modeOf(t, filepath.Join(dir, name)).Perm(); got != want {
+				t.Errorf("%s = %o, want %o", filepath.Join(dir, name), got, want)
+			}
+		}
+		if want := "warning: " + dir + " stays open to this host's other accounts, because it holds \"media\""; !strings.Contains(logged.String(), want) {
+			t.Errorf("log = %q, want %q", logged, want)
+		}
+	}
+}
+
+// openedDirectory is the data directory of an Install with a Compose from
+// before .composes in the Project shop, holding the named directories, all of
+// them readable by everyone.
+func openedDirectory(t *testing.T, names ...string) (dir, path string) {
+	t.Helper()
+	dir = filepath.Join(t.TempDir(), "data")
+	path = filepath.Join(dir, "panel.db")
+	db, err := OpenAndMigrate(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO projects (id, name, description, created_at, updated_at) VALUES (1, 'Shop', '', 1, 1);
+		INSERT INTO environments (id, project_id, name, created_at) VALUES (1, 1, 'production', 1);
+		INSERT INTO composes (environment_id, name, yaml_content, created_at, updated_at, project_slug, env_slug, identity_version)
+			VALUES (1, 'web', '', 1, 1, 'shop', 'production', 0);`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	for _, name := range names {
+		if err := os.Mkdir(filepath.Join(dir, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range append(names, "") {
+		if err := os.Chmod(filepath.Join(dir, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir, path
+}
+
 // A data directory an operator already closed further stays that way.
 func TestATighterDirectoryIsLeftAlone(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := keepPrivate(filepath.Join(dir, "panel.db")); err != nil {
+	db, err := OpenAndMigrate(filepath.Join(dir, "panel.db"))
+	if err != nil {
 		t.Fatal(err)
 	}
+	defer db.Close()
 	if got := modeOf(t, dir).Perm(); got != 0o700 {
 		t.Errorf("data directory = %o, want 700", got)
 	}

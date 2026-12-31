@@ -216,7 +216,9 @@ Override the defaults via environment variables (or the `.env` file next to
 - `RELIST_DATA_DIR` (default `/var/lib/relist-panel`) — bind-mounted at the
   **same path** on the host and inside the panel container, per ADR-0002. Give
   the panel a directory of its own: at every start it closes the directory to
-  the host's other accounts, since the database in it holds secrets
+  the host's other accounts, since Sources and Compose files lie in it. A
+  directory that also holds other files stays open, with a warning in the log;
+  the database and the Composes' directories in it are closed either way
 - `RELIST_DOMAIN` (default `panel.localhost`) — the Host rule Traefik routes
   to the panel on, and the domain passkeys are made for
 - `TRAEFIK_HTTP_PORT` (default `80`) — the host port Traefik's HTTP
