@@ -25,8 +25,9 @@ const (
 // unexported so tests in this package can drive the lock across time without
 // sleeping.
 func newServiceWithClock(db *sql.DB, now func() time.Time) *Service {
-	return &Service{db: db, now: now, comparePassword: bcrypt.CompareHashAndPassword, failedLogins: audit.NewLimiter(failedLoginsPerMinute, time.Minute),
-		ceremonies: newCeremonyStore(now)}
+	return &Service{db: db, now: now, comparePassword: bcrypt.CompareHashAndPassword, hashPassword: bcrypt.GenerateFromPassword,
+		failedLogins: audit.NewLimiter(failedLoginsPerMinute, time.Minute),
+		ceremonies:   newCeremonyStore(now)}
 }
 
 // lockedFor reports how much longer the account is locked, or zero when it is

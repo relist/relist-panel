@@ -15,7 +15,8 @@ import (
 // The invite routes are public: the link's token is the credential. An
 // expired, used or unknown token, or one whose User is disabled, gets the same
 // answer, so a link says nothing about why it stopped working. The token is
-// 256 random bits, which is why these routes need no rate limit.
+// 256 random bits, and nothing slow runs before it is checked, which is why
+// these routes need no rate limit.
 
 const invalidLink = "This link is no longer valid"
 
@@ -90,7 +91,16 @@ func (s *Service) acceptInvite(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
+	// Hashing takes a CPU for a good while, so only the holder of a usable
+	// link gets that far. The link is checked again below, where it is spent.
+	if _, err := s.findOpenLink(r.Context(), s.db, r.PathValue("token")); errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusNotFound, invalidLink)
+		return
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, "authentication is temporarily unavailable")
+		return
+	}
+	hash, err := s.hashPassword([]byte(input.Password), bcrypt.DefaultCost)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not secure the password")
 		return

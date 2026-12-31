@@ -50,6 +50,9 @@ type Service struct {
 	// comparePassword checks a password against its bcrypt hash; tests swap it
 	// to hold a login inside the comparison.
 	comparePassword func(hash, password []byte) error
+	// hashPassword makes the bcrypt hash of a password set from a link; tests
+	// swap it to see when it runs.
+	hashPassword func(password []byte, cost int) ([]byte, error)
 	// loginMu serializes whole login attempts (see login).
 	loginMu sync.Mutex
 	// selfAuthenticated names further paths the cookie check skips because
