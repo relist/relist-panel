@@ -43,3 +43,38 @@ func TestAnErrorQuotesNoLineOfAnEnvFile(t *testing.T) {
 		}
 	}
 }
+
+// A build step may print the same words. Its output is no answer of Compose's,
+// and what follows it says why the build failed.
+func TestABuildKeepsItsOwnError(t *testing.T) {
+	const output = `#8 0.412 error: failed to read /app/tsconfig.json: No such file or directory
+#8 0.413 failed to read /app/x: line 3: bad
+#8 ERROR: process "/bin/sh -c npm run build" did not complete successfully: exit code: 1
+failed to solve: process "/bin/sh -c npm run build" did not complete successfully: exit code: 1`
+	original := command
+	defer func() { command = original }()
+	command = func(ctx context.Context, _ ...string) *exec.Cmd {
+		return exec.CommandContext(ctx, "sh", "-c", `printf %s "$1" >&2; exit 1`, "sh", output)
+	}
+	for name, out := range map[string]io.Writer{"streamed": io.Discard, "captured": nil} {
+		_, err := run(context.Background(), composes.RunRequest{ProjectName: "p", ComposeFilePath: "/c.yml", EnvFilePath: "/.env"}, out, "build")
+		if err == nil || !strings.HasSuffix(err.Error(), ": exit status 1: "+output) {
+			t.Errorf("%s: err = %v, want the output as it was", name, err)
+		}
+	}
+}
+
+// A server migration stops and starts Composes with a CLI call of its own, and
+// hands the error to the other host.
+func TestAMigrationErrorQuotesNoLineOfAnEnvFile(t *testing.T) {
+	d := &MigrationDocker{runDocker: func(_ context.Context, _ []string, _ io.Reader, _, errOut io.Writer) error {
+		_, _ = io.WriteString(errOut, "failed to read /c/1/src/.env: line 1: unexpected character \"+\" in variable name \"k+SECRET\"\n")
+		return io.ErrUnexpectedEOF
+	}}
+	for name, call := range map[string]func(context.Context, composes.RunRequest) error{"stop": d.ComposeStop, "start": d.ComposeStart} {
+		err := call(context.Background(), composes.RunRequest{ProjectName: "p", ComposeFilePath: "/c.yml", EnvFilePath: "/.env"})
+		if err == nil || !strings.HasSuffix(err.Error(), ": failed to read /c/1/src/.env: line 1: not a file of variables") {
+			t.Errorf("%s: err = %v, want it without the line", name, err)
+		}
+	}
+}

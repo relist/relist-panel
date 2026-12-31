@@ -3,8 +3,10 @@ package dockerexec
 import "regexp"
 
 // envError is what Compose says of a file it cannot read as variables: its
-// path, and then mostly the line it stopped at, in full.
-var envError = regexp.MustCompile(`(?s)(failed to read /.*?): (line \d+: )?.*`)
+// path, and then mostly the line it stopped at, in full. Compose ends with it,
+// on a line of its own; in a build's output each line has the step's number
+// before it, so a step that prints the same words is not taken for it.
+var envError = regexp.MustCompile(`(?ms)^(failed to read /.*?): (line \d+: )?.*`)
 
 // withoutEnvLines leaves that line out of stderr. Compose reads the .env
 // beside an included file, and a label_file, before the Compose policy can

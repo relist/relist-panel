@@ -48,7 +48,7 @@ func (d *MigrationDocker) docker(ctx context.Context, stdin io.Reader, stdout io
 		stdout = &out
 	}
 	if err := d.runDocker(ctx, argv, stdin, stdout, &errOut); err != nil {
-		return "", fmt.Errorf("%s: %w: %s", strings.Join(argv, " "), err, strings.TrimSpace(errOut.String()))
+		return "", fmt.Errorf("%s: %w: %s", strings.Join(argv, " "), err, withoutEnvLines(strings.TrimSpace(errOut.String())))
 	}
 	return out.String(), nil
 }
