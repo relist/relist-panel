@@ -317,6 +317,8 @@ has deployed before and `domainsChangedAt >= lastDeployedAt`. Above the tabs, a 
   "shop.example.com on internal goes to web:80". It shows nothing until the fields say enough, or for what the server
   would refuse.
 - Footer: "Works after the next deploy" ("This Domain is off" for one that is), Cancel, **Add Domain** (**Save**).
+- While it saves it stays open: Cancel, the close button, Esc and a click outside wait for the answer, which closes it
+  or shows what is wrong. Going to another Compose leaves the dialog behind.
 
 - **Header** (`ComposeHeader`): one block on the card background, from edge to edge under the app bar, that holds
   the title row and the tab bar. Content starts about 160px down. Left: the name (20px), the status tag, the

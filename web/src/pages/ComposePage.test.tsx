@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { paths } from '../app/paths';
 import { api, ZeroDowntimeRefusedError } from '../data/api';
 import { PanelProvider, usePanel } from '../data/store';
-import type { Compose, ComposeSource, ServiceStatus } from '../data/types';
+import type { Compose, ComposeSource, Domain, ServiceStatus } from '../data/types';
 import { ComposePage } from './ComposePage';
 
 // Monaco's workers need a browser; the Source card, modal, and controls remain real.
@@ -741,6 +741,35 @@ describe('Header', () => {
     expect(screen.getByRole('menuitem', { name: /Restart containers/ }).getAttribute('aria-disabled')).toBe('true');
     await user.click(screen.getByRole('menuitem', { name: /Names on the server/ }));
     expect(await screen.findByRole('dialog', { name: 'Names on the server' })).toBeTruthy();
+  });
+});
+
+describe('The Domains of another Compose', () => {
+  it('leaves an open Domain dialog, and the answer of its save, behind', async () => {
+    const domain: Domain = {
+      authGroupId: null, authGroupName: '', certProvider: 'letsencrypt', certResolver: '', createdAt: '2026-10-12T00:00:00Z', enabled: true,
+      entrypoint: '', host: 'old.example.com', https: false, id: 3, internalPath: '/', middlewares: [], path: '/', port: 80,
+      service: 'api', stripPath: false, updatedAt: '2026-10-12T00:00:00Z',
+    };
+    const save = deferred<Domain>();
+    vi.spyOn(api, 'getSource').mockResolvedValue(null);
+    vi.spyOn(api, 'listAuthGroupOptions').mockResolvedValue([]);
+    vi.spyOn(api, 'updateDomain').mockReturnValue(save.promise);
+    vi.spyOn(api, 'listDomains').mockImplementation(async ({ composeId }) => ({
+      domains: composeId === 7 ? [domain] : [{ ...domain, host: 'new.example.com', id: 4 }], services: ['api'],
+    }));
+    const user = userEvent.setup();
+    const router = renderPage(7, 'domains');
+    await user.click(await screen.findByRole('button', { name: 'Edit old.example.com/' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateDomain).toHaveBeenCalled());
+
+    await act(async () => { await router.navigate(paths.compose(1, 2, 8, 'domains')); });
+    expect(await screen.findByRole('link', { name: 'new.example.com/' })).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    await act(async () => { save.resolve(domain); });
+    expect(screen.getByRole('link', { name: 'new.example.com/' })).toBeTruthy();
   });
 });
 

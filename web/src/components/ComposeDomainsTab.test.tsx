@@ -3,6 +3,7 @@ import '../test/dom-setup';
 
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { ConfigProvider } from 'antd';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Compose, ComposeDomains, Domain } from '../data/types';
 import { ApiError } from '../data/api';
@@ -139,6 +140,37 @@ describe('ComposeDomainsTab', () => {
 
     refetch.resolve({ domains: [{ ...domain, port: 4000 }], services: ['db', 'web'] });
     expect(await screen.findByText('web:4000')).toBeTruthy();
+  });
+
+  it('stays open while a save is on its way, so its answer meets no other dialog', async () => {
+    const save = deferred<Domain>();
+    panel.loadDomains.mockResolvedValue(withDomain);
+    panel.updateDomain.mockReturnValue(save.promise);
+    const user = userEvent.setup();
+    // Without motion a closed Modal leaves the DOM at once; jsdom never ends the animation.
+    render(
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <ComposeDomainsTab compose={compose} deploying={false} onDeploy={() => undefined} onOpenEditor={() => undefined} onReloadZeroDowntime={async () => undefined} />
+      </ConfigProvider>,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Edit api.example.com/v1' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(panel.updateDomain).toHaveBeenCalled());
+
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' }) as HTMLButtonElement;
+    expect(cancel.disabled).toBe(true);
+    expect((within(dialog).getByRole('button', { name: 'Close' }) as HTMLButtonElement).disabled).toBe(true);
+    await user.keyboard('{Escape}');
+    await user.click(document.querySelector('.ant-modal-wrap')!);
+    expect(screen.getByRole('dialog')).toBe(dialog);
+
+    save.reject(new ApiError(409, 'Another Domain has this address'));
+    expect(await within(dialog).findByText('Another Domain has this address')).toBeTruthy();
+    expect(cancel.disabled).toBe(false);
+    await user.click(cancel);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('deletes through a Popconfirm', async () => {

@@ -156,6 +156,37 @@ test.describe('at 1440x900', () => {
     await expect(reach.getByRole('status')).toHaveCount(0);
   });
 
+  test('keeps the Domain dialog open while it saves, and shows the answer in it', async ({ page }) => {
+    await open(page);
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(`**${composePath}/domains`, async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      await held;
+      await route.fulfill({ json: { error: 'Held back by the test' }, status: 409 });
+    });
+    await page.getByRole('tab', { name: 'Domains' }).click();
+    await page.getByRole('button', { name: /Add domain/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add a Domain' });
+    await dialog.getByLabel('Address').fill(`late-${host}`);
+    await dialog.getByRole('combobox', { name: 'Service' }).click();
+    await page.getByTitle('web', { exact: true }).last().click();
+    await dialog.getByRole('spinbutton', { name: 'Port' }).fill('80');
+    await dialog.getByRole('button', { name: 'Add Domain' }).click();
+
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: 'Close' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await page.mouse.click(5, 500);
+    await settled(dialog);
+    await expect(dialog).toBeVisible();
+
+    answer();
+    await expect(dialog.getByRole('alert')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toBeHidden();
+  });
+
   test('says where each variable is set, and gives a Variable Set to one Service', async ({ page }) => {
     await open(page);
     await page.getByRole('tab', { name: 'Variables' }).click();
