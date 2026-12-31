@@ -53,11 +53,11 @@ describe('who gets a set', () => {
 });
 
 describe('labels', () => {
-  it('labels each source layer', () => {
-    expect(sourceLabel('environment')).toBe('Environment');
-    expect(sourceLabel('compose')).toBe('Compose');
-    expect(sourceLabel('yaml')).toBe('set in YAML, wins');
-    expect(sourceLabel({ set: { id: 2, name: 'db' } })).toBe('db');
+  it('labels each source layer as the Variables tab does', () => {
+    expect(sourceLabel('environment', 'production')).toBe('production');
+    expect(sourceLabel('compose', 'production')).toBe('This Compose');
+    expect(sourceLabel('yaml', 'production')).toBe('YAML (wins)');
+    expect(sourceLabel({ set: { id: 2, name: 'db' } }, 'production')).toBe('db');
     expect(sourceKind({ set: { id: 2, name: 'db' } })).toBe('set');
     expect(sourceKind('compose')).toBe('compose');
   });

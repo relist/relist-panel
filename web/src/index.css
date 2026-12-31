@@ -199,6 +199,10 @@ body {
     padding-inline-start: 16px !important;
   }
 
+  .rp-variables .ant-table-cell:last-child {
+    padding-inline-end: 16px !important;
+  }
+
   /* On their own line, buttons without a border start where the title does. */
   .rp-sheet-head-tools > .ant-btn-text:first-child,
   .rp-sheet-head-tools > :first-child:not(.ant-btn) > .ant-btn-text {
