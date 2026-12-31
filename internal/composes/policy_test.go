@@ -161,6 +161,39 @@ func TestPolicyHashCoversTheSource(t *testing.T) {
 	}
 }
 
+// Compose prints every $ twice, so a link named a$b that leaves the Compose
+// directory reads as a$$b, which is not there. Neither a Deployment nor the
+// Volume Explorer may take it for a harmless missing path.
+func TestPolicyFollowsALinkWithADollarInItsName(t *testing.T) {
+	svc, runner, target, _ := newDeployService(t, "services: {web: {image: nginx}}\n")
+	dir := ComposeDir(target.Request)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "a$b")
+	if err := os.Symlink("/", link); err != nil {
+		t.Fatal(err)
+	}
+	runner.config = policyConfig(filepath.Join(dir, "a$$b"), filepath.Join(dir, ".env"))
+	ctx := context.Background()
+	result, err := svc.EvaluatePolicy(ctx, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Violations) != 1 || result.Violations[0].Bind != link || result.Passes() {
+		t.Fatalf("result = %+v, want one violation about %s", result, link)
+	}
+	if allowed, err := svc.VolumeAllowed(ctx, target.Compose.ID, target.Request, true, link, "", false); err != nil || allowed {
+		t.Fatalf("VolumeAllowed = %v, %v", allowed, err)
+	}
+	// Approvals given before the check read real paths stay valid: the hash
+	// is still over what Compose prints.
+	printed, err := svc.policyHash(ctx, target.Compose.ID, runner.config)
+	if err != nil || result.Hash != printed {
+		t.Fatalf("hash = %s, %v, want %s", result.Hash, err, printed)
+	}
+}
+
 // A secret value never reaches a violation message or an evaluation error,
 // even when an Editor puts it in a path.
 func TestPolicyRedactsSecretValues(t *testing.T) {
@@ -178,8 +211,22 @@ func TestPolicyRedactsSecretValues(t *testing.T) {
 			t.Errorf("message carries the secret: %q", v.Message)
 		}
 	}
-	runner.configErr = fmt.Errorf("invalid mount source /etc/s3cr3t-value")
-	if _, err := svc.EvaluatePolicy(context.Background(), target); err == nil || strings.Contains(err.Error(), "s3cr3t-value") {
+	// Compose prints a $ in the value twice; the message has the value itself.
+	if _, err := db.Exec("UPDATE compose_variables SET value = 's3$cr3t' WHERE key = 'TOKEN'"); err != nil {
+		t.Fatal(err)
+	}
+	runner.config = []byte(`{"name":"x","services":{"web":{"image":"nginx","volumes":[{"type":"bind","source":"/etc/s3$$cr3t","target":"/x"}]}}}`)
+	result, err = svc.EvaluatePolicy(context.Background(), target)
+	if err != nil || len(result.Violations) == 0 {
+		t.Fatalf("result = %+v, %v", result, err)
+	}
+	for _, v := range result.Violations {
+		if strings.Contains(v.Message, "cr3t") {
+			t.Errorf("message carries the secret: %q", v.Message)
+		}
+	}
+	runner.configErr = fmt.Errorf("invalid mount source /etc/s3$cr3t")
+	if _, err := svc.EvaluatePolicy(context.Background(), target); err == nil || strings.Contains(err.Error(), "cr3t") {
 		t.Fatalf("error = %v", err)
 	}
 }

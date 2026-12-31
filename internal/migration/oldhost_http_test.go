@@ -473,3 +473,47 @@ func TestResumeBeforeStartEndsAClaimedSession(t *testing.T) {
 		t.Fatalf("start with the ended session = %d, want 401", rec.Code)
 	}
 }
+
+// deadlineRecorder is a recorder with a connection whose read deadline it
+// keeps.
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadline time.Time
+	set      int
+}
+
+func (d *deadlineRecorder) SetReadDeadline(t time.Time) error {
+	d.deadline, d.set = t, d.set+1
+	return nil
+}
+
+// The claim is open to anyone, so it takes in a small body only.
+func TestTheClaimTakesASmallBody(t *testing.T) {
+	s := newSourceServer(t)
+	post := func(path, bearer, body string) *deadlineRecorder {
+		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		if bearer != "" {
+			r.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+		s.mux.ServeHTTP(w, r)
+		return w
+	}
+	large := `{"claimedBy":"` + strings.Repeat("a", 32<<10) + `"}`
+	if w := post("/api/migration/claim", "", large); w.Code != http.StatusRequestEntityTooLarge || w.deadline.IsZero() {
+		t.Errorf("large claim = %d, deadline %v; want 413 with the deadline kept", w.Code, w.deadline)
+	}
+	if w := post("/api/migration/claim", "", `{"token":"nope"}`); w.Code != http.StatusUnauthorized || w.set != 2 || !w.deadline.IsZero() {
+		t.Errorf("claim = %d, %d deadlines, last %v", w.Code, w.set, w.deadline)
+	}
+	// The holder of the key may name as many host paths as it likes.
+	if w := post("/api/migration/start", s.claim(t), `{"hostPaths":["/srv/`+strings.Repeat("a", 32<<10)+`"]}`); w.Code == http.StatusRequestEntityTooLarge {
+		t.Errorf("start with a long list = %d", w.Code)
+	}
+}
+
+func TestTheMaintenancePageWaitsForNoBody(t *testing.T) {
+	if s := maintenanceServer(":8080"); s.ReadTimeout <= 0 || s.ReadHeaderTimeout <= 0 {
+		t.Fatalf("ReadTimeout, ReadHeaderTimeout = %v, %v; want both", s.ReadTimeout, s.ReadHeaderTimeout)
+	}
+}

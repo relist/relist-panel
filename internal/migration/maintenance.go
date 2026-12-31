@@ -9,6 +9,7 @@ import (
 
 	"relist-panel/internal/dockernet"
 	"relist-panel/internal/domains"
+	"relist-panel/internal/httpbody"
 )
 
 const maintenanceService = "relist-maint"
@@ -81,10 +82,16 @@ func maintenanceHandler() http.Handler {
 	})
 }
 
+// maintenanceServer answers every visitor of the sites that are moving, so it
+// waits for no request's body longer than ReadTimeout.
+func maintenanceServer(addr string) *http.Server {
+	return &http.Server{Addr: addr, Handler: maintenanceHandler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: httpbody.Wait}
+}
+
 // ServeMaintenancePage is `relist-panel maintenance-page`: the whole program
 // of the maintenance container, until ctx ends.
 func ServeMaintenancePage(ctx context.Context, addr string) error {
-	server := &http.Server{Addr: addr, Handler: maintenanceHandler(), ReadHeaderTimeout: 10 * time.Second}
+	server := maintenanceServer(addr)
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)

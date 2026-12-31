@@ -853,6 +853,20 @@ func TestDeployRefusesTraefikLabelsFromTheImage(t *testing.T) {
 	}
 }
 
+// Compose prints a $ in a label's key twice; the container gets it once, so
+// only the image's label with that key is overridden.
+func TestDeployComparesImageLabelsWithTheRealKeys(t *testing.T) {
+	for key, refused := range map[string]bool{"traefik.http.routers.a$b.rule": false, "traefik.http.routers.a$$b.rule": true} {
+		svc, runner, target, _ := newDeployService(t, "services: {web: {image: nginx}}\n")
+		runner.config = []byte(`{"name":"relist-c1","services":{"web":{"image":"app:1","labels":{"traefik.enable":"true","traefik.http.routers.a$$b.rule":"x"}}}}`)
+		runner.imageLabels = map[string]map[string]string{"app:1": {key: "y"}}
+		_, err := svc.RunDeploy(context.Background(), target, DeployOptions{})
+		if got := err != nil && strings.Contains(err.Error(), "carries label"); got != refused {
+			t.Errorf("image label %s: err = %v, want refused = %v", key, err, refused)
+		}
+	}
+}
+
 // A Compose with nothing to build runs no build.
 func TestDeployBuildsNothingWithoutBuild(t *testing.T) {
 	svc, runner, target, _ := newDeployService(t, "services: {web: {image: nginx}}\n")

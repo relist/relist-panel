@@ -2,13 +2,14 @@ package policy
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"unicode/utf8"
 
-	"gopkg.in/yaml.v3"
+	"golang.org/x/text/unicode/norm"
 )
 
 // paths answers where a host path really is and whether it may be used.
@@ -73,39 +74,46 @@ func resolve(path string) string {
 	return real
 }
 
-// resolveStrict follows every symlink in path, component by component. A
-// component that does not exist ends the walk: the rest holds no link yet.
-// ok is false when a link cannot be followed from the panel's side (its
+// resolveStrict follows every symlink in path, component by component, as the
+// kernel does: a .. after a link goes on from where the link leads. A
+// component that does not exist counts as a directory, since it holds no link
+// yet. ok is false when a link cannot be followed from the panel's side (its
 // target is not there): dockerd on the host might follow it anywhere.
 func resolveStrict(path string) (string, bool) {
-	clean := filepath.Clean(path)
-	if !filepath.IsAbs(clean) {
-		return clean, false
+	if !filepath.IsAbs(path) {
+		return filepath.Clean(path), false
 	}
-	parts := strings.Split(strings.TrimPrefix(clean, string(filepath.Separator)), string(filepath.Separator))
 	current := string(filepath.Separator)
-	for i, part := range parts {
-		if part == "" {
-			continue
-		}
+	for _, part := range strings.Split(path, string(filepath.Separator)) {
+		// current holds no link, so Join is also right about a "..".
 		next := filepath.Join(current, part)
 		info, err := os.Lstat(next)
-		if errors.Is(err, fs.ErrNotExist) {
-			return filepath.Join(append([]string{next}, parts[i+1:]...)...), true
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return filepath.Clean(path), false
 		}
-		if err != nil {
-			return clean, false
-		}
-		if info.Mode()&fs.ModeSymlink != 0 {
-			real, err := filepath.EvalSymlinks(next)
-			if err != nil {
-				return clean, false
+		if err == nil && info.Mode()&fs.ModeSymlink != 0 {
+			if next, err = filepath.EvalSymlinks(next); err != nil {
+				return filepath.Clean(path), false
 			}
-			next = real
 		}
 		current = next
 	}
 	return current, true
+}
+
+// places is where path leads for what opens it, which either cleans it as text
+// first (dockerd a bind, Compose a Dockerfile) or gives it to the kernel as it
+// is (Compose an env_file, buildx a secret), and with a .. after a link those
+// are two places. The first is path cleaned, before any link. ok is as in
+// resolveStrict.
+func places(path string) ([]string, bool) {
+	clean := filepath.Clean(path)
+	cleaned, ok := resolveStrict(clean)
+	if !ok {
+		return nil, false
+	}
+	opened, ok := resolveStrict(path)
+	return []string{clean, cleaned, opened}, ok
 }
 
 func within(path, dir string) bool {
@@ -125,6 +133,36 @@ func withinAny(path string, dirs []string) bool {
 func isAbs(path string) bool { return filepath.IsAbs(path) }
 
 func join(dir, path string) string { return filepath.Join(dir, path) }
+
+// endsInName reports whether the last part of path names something, rather
+// than a slash or dots.
+func endsInName(path string) bool {
+	last := path[strings.LastIndex(path, "/")+1:]
+	return last != "" && last != "." && last != ".."
+}
+
+// policyFiles lists the files that are there of those buildx would take for
+// the build's policy: <dockerfile>.rego, and the one of dockerfile, which it
+// uses when there is no Dockerfile.
+func policyFiles(dockerfile string) []string {
+	dockerfile = filepath.Clean(dockerfile)
+	files := []string{dockerfile + ".rego"}
+	if filepath.Base(dockerfile) == "Dockerfile" {
+		files = append(files, filepath.Join(filepath.Dir(dockerfile), "dockerfile.rego"))
+	}
+	return slices.DeleteFunc(files, func(file string) bool {
+		_, err := os.Lstat(file)
+		return errors.Is(err, fs.ErrNotExist)
+	})
+}
+
+// lostName reports whether path is not the name on the disk: Compose prints
+// each byte that is not UTF-8 as U+FFFD, while it opens the name as it was.
+func lostName(path string) bool { return strings.ContainsRune(path, utf8.RuneError) }
+
+// renamed reports whether buildx would open another name than path: it writes
+// every string in Unicode's composed form (NFC), so U+212A becomes a K.
+func renamed(path string) bool { return !norm.NFC.IsNormalString(path) }
 
 // file checks a host path a service reads or binds: inside the Compose
 // directory or a root, as written and after symlinks, and not the Compose
@@ -146,13 +184,16 @@ func (c *checker) file(service, what, path string) bool {
 		c.add(service, "%s %s is not an absolute path", what, path)
 		return false
 	}
-	clean := filepath.Clean(path)
-	real, ok := resolveStrict(clean)
+	if lostName(path) {
+		c.add(service, "%s %s has a character in its name the panel cannot check", what, path)
+		return false
+	}
+	candidates, ok := places(path)
 	if !ok {
 		c.add(service, "%s %s goes through a link the panel cannot follow", what, path)
 		return false
 	}
-	for _, candidate := range []string{clean, real} {
+	for _, candidate := range candidates {
 		if !withinAny(candidate, c.paths.roots) {
 			c.add(service, "%s %s is outside the Compose directory and the allowed roots", what, path)
 			return false
@@ -181,13 +222,26 @@ func (c *checker) inCompose(service, what, path string) {
 		c.add(service, "%s %s is not an absolute path", what, path)
 		return
 	}
-	clean := filepath.Clean(path)
-	real, ok := resolveStrict(clean)
+	if lostName(path) {
+		c.add(service, "%s %s has a character in its name the panel cannot check", what, path)
+		return
+	}
+	candidates, ok := places(path)
 	if !ok {
 		c.add(service, "%s %s goes through a link the panel cannot follow", what, path)
 		return
 	}
-	for _, candidate := range []string{clean, real} {
+	// Compose hands buildx the real directory of a Dockerfile, so a link can
+	// bring in what buildTemplates did not see.
+	if slices.ContainsFunc(candidates, func(p string) bool { return hasTemplate(p) }) && !hasTemplate(path) {
+		c.add(service, "%s %s is a link to a name with a ${ or %%{ in it, which buildx would replace", what, path)
+		return
+	}
+	if slices.ContainsFunc(append(candidates, path), renamed) {
+		c.add(service, "%s %s has a character in its name that buildx would replace", what, path)
+		return
+	}
+	for _, candidate := range candidates {
 		if !withinAny(candidate, c.paths.composeDir) {
 			c.add(service, "%s %s is outside the Compose directory", what, path)
 			return
@@ -213,106 +267,4 @@ func (c *checker) nested() {
 			}
 		}
 	}
-}
-
-// stored checks include and extends in the YAML as saved: config merges
-// them away, and a file outside the Compose directory is read on the host.
-func (c *checker) stored(content string) error {
-	return c.storedFile(content, c.rules.ComposeDir, 0)
-}
-
-// maxIncludeDepth bounds how far include and extends are followed.
-const maxIncludeDepth = 8
-
-// follow checks the file an include or extends names, relative to base,
-// when the reference itself passed: its own include and extends are read
-// on the host too. A Deployment reads Source files from its own copy.
-func (c *checker) follow(service, what, path, base string, depth int) {
-	before := len(c.violations)
-	c.reference(service, what, path)
-	if len(c.violations) > before || depth >= maxIncludeDepth {
-		return
-	}
-	full := filepath.Join(base, path)
-	read := full
-	if c.rules.SourceCopy != "" {
-		if rel, err := filepath.Rel(c.rules.ComposeDir, full); err == nil && (rel == "src" || strings.HasPrefix(rel, "src/")) {
-			read = filepath.Join(c.rules.SourceCopy, rel)
-		}
-	}
-	content, err := os.ReadFile(read)
-	if err != nil {
-		return // config fails on a missing file anyway
-	}
-	if err := c.storedFile(string(content), filepath.Dir(full), depth+1); err != nil {
-		c.add(orTop(service), "%s %s cannot be read", what, path)
-	}
-}
-
-func (c *checker) storedFile(content, base string, depth int) error {
-	if strings.TrimSpace(content) == "" {
-		return nil
-	}
-	var doc struct {
-		Include  []any                     `yaml:"include"`
-		Services map[string]map[string]any `yaml:"services"`
-	}
-	if err := yaml.Unmarshal([]byte(content), &doc); err != nil {
-		return fmt.Errorf("read compose yaml: %w", err)
-	}
-	for _, entry := range doc.Include {
-		switch e := entry.(type) {
-		case string:
-			c.follow("", "include", e, base, depth)
-		case map[string]any:
-			switch p := e["path"].(type) {
-			case string:
-				c.follow("", "include", p, base, depth)
-			case []any:
-				for _, item := range p {
-					s, _ := item.(string)
-					c.follow("", "include", s, base, depth)
-				}
-			}
-			for _, key := range []string{"env_file", "project_directory"} {
-				switch v := e[key].(type) {
-				case string:
-					c.reference("", "include "+key, v)
-				case []any:
-					for _, item := range v {
-						s, _ := item.(string)
-						c.reference("", "include "+key, s)
-					}
-				}
-			}
-		}
-	}
-	for name, service := range doc.Services {
-		if extends, ok := service["extends"].(map[string]any); ok {
-			if file, ok := extends["file"].(string); ok {
-				c.follow(name, "extends", file, base, depth)
-			}
-		}
-	}
-	return nil
-}
-
-// reference allows a path relative to the Compose directory that stays in
-// it and holds no variable.
-func (c *checker) reference(service, what, path string) {
-	switch {
-	case strings.Contains(path, "://"), strings.HasPrefix(path, "git@"):
-		c.add(orTop(service), "%s %s is fetched from elsewhere", what, path)
-	case strings.Contains(path, "$"):
-		c.add(orTop(service), "%s %s uses a variable", what, path)
-	case isAbs(path) || path == ".." || strings.HasPrefix(filepath.Clean(path), ".."+string(os.PathSeparator)):
-		c.add(orTop(service), "%s %s is outside the Compose directory", what, path)
-	}
-}
-
-func orTop(service string) string {
-	if service == "" {
-		return "(file)"
-	}
-	return service
 }

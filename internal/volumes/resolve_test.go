@@ -183,6 +183,20 @@ func TestResolveRejectsOutputItCannotTrust(t *testing.T) {
 	}
 }
 
+// Compose prints every $ of a path twice; the Volume carries the path that is
+// on the disk, which is the one an operation mounts and the policy checks.
+func TestResolveAnswersTheRealPathOfADollarBind(t *testing.T) {
+	cli := &fakeCLI{configOutput: []byte(`{"services":{"web":{"volumes":[{"type":"bind","source":"/srv/a$$b","target":"/x$$y"}]}}}`)}
+	got, err := NewResolver(cli, t.TempDir()).Resolve(context.Background(), ComposeRef{})
+	if err != nil {
+		t.Fatalf("Resolve() error = %v", err)
+	}
+	want := []Volume{{Kind: VolumeBind, Source: "/srv/a$b", Uses: []Use{{Service: "web", Target: "/x$y"}}}}
+	if !reflect.DeepEqual(got.Volumes, want) {
+		t.Errorf("Resolve() volumes = %+v, want %+v", got.Volumes, want)
+	}
+}
+
 // Mounts with no declared source — anonymous volumes and tmpfs — are not
 // Volumes the Explorer can address, so they are skipped and never invented
 // from anything else.

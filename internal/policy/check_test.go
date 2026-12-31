@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -246,6 +247,9 @@ func mergeImage(web map[string]any) map[string]any {
 
 func TestStoredIncludeAndExtends(t *testing.T) {
 	f := newFixture(t)
+	for _, name := range []string{"other.yml", "sub/a.yml", "base.yml"} {
+		f.put(t, name, plainYAML)
+	}
 	raw := config(t, map[string]any{"image": "nginx"}, nil)
 	for stored, wantViolation := range map[string]bool{
 		"include: [other.yml]\nservices: {web: {image: nginx}}":                            false,
@@ -368,6 +372,161 @@ func TestOwnSourceCopyIsAllowed(t *testing.T) {
 	}
 }
 
+// Compose writes every $ in its config output as $$, so a path is checked as
+// the one dockerd opens: a link called data$x must not pass as a file called
+// data$$x that is not there.
+func TestDollarPathsAreCheckedAsTheyMount(t *testing.T) {
+	f := newFixture(t)
+	outside := t.TempDir()
+	link := filepath.Join(f.dir, "src", "li$nk")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	// Two dollars in a row in the real name come out as four.
+	double := filepath.Join(f.dir, "src", "two$$nk")
+	if err := os.Symlink(outside, double); err != nil {
+		t.Fatal(err)
+	}
+	real := filepath.Join(f.dir, "src", "re$al")
+	if err := os.Mkdir(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	shapes := map[string]func(path string) (web, top map[string]any){
+		"bind": func(p string) (web, top map[string]any) { return map[string]any{"volumes": []any{bind(p)}}, nil },
+		"env_file": func(p string) (web, top map[string]any) {
+			return map[string]any{"env_file": []any{map[string]any{"path": p}}}, nil
+		},
+		"label_file": func(p string) (web, top map[string]any) { return map[string]any{"label_file": []any{p}}, nil },
+		"secret": func(p string) (web, top map[string]any) {
+			return map[string]any{"secrets": []any{map[string]any{"source": "s"}}}, map[string]any{"secrets": map[string]any{"s": map[string]any{"name": "relist-c1_s", "file": p}}}
+		},
+		"build context": func(p string) (web, top map[string]any) {
+			return map[string]any{"build": map[string]any{"context": p}}, nil
+		},
+		"dockerfile": func(p string) (web, top map[string]any) {
+			return map[string]any{"build": map[string]any{"context": filepath.Join(f.dir, "src"), "dockerfile": p}}, nil
+		},
+	}
+	// As Compose prints it: the whole output with every $ doubled.
+	check := func(web, top map[string]any) []Violation {
+		t.Helper()
+		out := bytes.ReplaceAll(config(t, mergeImage(web), top), []byte("$"), []byte("$$"))
+		violations, err := Check(out, "", f.rules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return violations
+	}
+	for name, shape := range shapes {
+		t.Run(name, func(t *testing.T) {
+			for _, path := range []string{link, double, filepath.Join(link, "etc")} {
+				violations := check(shape(path))
+				if len(violations) == 0 {
+					t.Errorf("%s leaves the Compose directory and passed", path)
+					continue
+				}
+				if !strings.Contains(violations[0].Message, path) {
+					t.Errorf("message %q does not name %s", violations[0].Message, path)
+				}
+				if name == "bind" && violations[0].Bind != path {
+					t.Errorf("Bind = %q, want %q", violations[0].Bind, path)
+				}
+			}
+			if violations := check(shape(real)); len(violations) != 0 {
+				t.Errorf("an ordinary path with a $ was refused: %+v", violations)
+			}
+		})
+	}
+	nested := map[string]any{"volumes": []any{bind(real), map[string]any{"type": "bind", "source": filepath.Join(real, "inner"), "target": "/i"}}}
+	if len(check(nested, nil)) == 0 {
+		t.Error("a bind inside another passed")
+	}
+}
+
+// Compose prints a byte that is not UTF-8 as U+FFFD, so what is on the disk
+// under the real name cannot be looked up: such a path is no harmless missing
+// one.
+func TestAPathThatLostItsNameIsRefused(t *testing.T) {
+	f := newFixture(t)
+	path := filepath.Join(f.dir, "data", "a\uFFFDb")
+	for name, web := range map[string]map[string]any{
+		"bind":          {"volumes": []any{bind(path)}},
+		"env_file":      {"env_file": []any{map[string]any{"path": path}}},
+		"build context": {"build": map[string]any{"context": path}},
+	} {
+		violations, err := Check(config(t, mergeImage(web), nil), "", f.rules)
+		if err != nil || len(violations) != 1 || !strings.Contains(violations[0].Message, "cannot check") {
+			t.Errorf("%s: violations = %+v, err = %v", name, violations, err)
+		}
+	}
+}
+
+// buildx reads what Compose hands it for a build as HCL, so a ${...} or %{...}
+// left in there is worked out by buildx, after this check: here to a path
+// outside, a local cache and a Traefik label.
+func TestABuildValueThatBuildxWouldWorkOutIsRefused(t *testing.T) {
+	f := newFixture(t)
+	src := filepath.Join(f.dir, "src")
+	up := `$${"\u002e\u002e\u002f\u002e\u002e"}`
+	build := func(more map[string]any) map[string]any {
+		out := map[string]any{"context": src}
+		for k, v := range more {
+			out[k] = v
+		}
+		return map[string]any{"image": "relist-c1-web", "build": out}
+	}
+	for name, web := range map[string]map[string]any{
+		"context":            build(map[string]any{"context": src + "/" + up}),
+		"context, directive": build(map[string]any{"context": src + "/%{ if true }x%{ endif }"}),
+		"dockerfile":         build(map[string]any{"dockerfile": up + "/x"}),
+		"additional context": build(map[string]any{"additional_contexts": map[string]any{"x": src + "/" + up}}),
+		"cache_to":           build(map[string]any{"cache_to": []any{`type=loc$${"al"},dest=/srv`}}),
+		"network":            build(map[string]any{"network": `$${"host"}`}),
+		"label key":          build(map[string]any{"labels": map[string]any{`tra$${"efik"}.enable`: "true"}}),
+		"tag":                build(map[string]any{"tags": []any{`relist-c1-$${"x"}`}}),
+		"secret":             build(map[string]any{"secrets": []any{map[string]any{"source": "s"}}}),
+		"image":              {"image": `relist-c1-$${"x"}`, "build": map[string]any{"context": src}},
+	} {
+		top := map[string]any{"secrets": map[string]any{"s": map[string]any{"file": filepath.Join(f.dir, "data", up)}}}
+		violations, err := Check(config(t, web, top), "", f.rules)
+		if err != nil || len(violations) != 1 || !strings.Contains(violations[0].Message, "buildx") {
+			t.Errorf("%s: violations = %+v, err = %v", name, violations, err)
+		}
+	}
+
+	// Compose hands buildx the real directory of the Dockerfile, so a link in
+	// the Source can bring in a name the Compose file does not show.
+	if err := os.MkdirAll(filepath.Join(src, `${lower("X")}`), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(`${lower("X")}`, filepath.Join(src, "docker")); err != nil {
+		t.Fatal(err)
+	}
+	for name, web := range map[string]map[string]any{
+		"dockerfile through a link": build(map[string]any{"dockerfile": "docker/Dockerfile"}),
+		"context through a link":    build(map[string]any{"context": src + "/docker", "dockerfile_inline": "FROM alpine"}),
+	} {
+		violations, err := Check(config(t, web, nil), "", f.rules)
+		if err != nil || len(violations) != 1 || !strings.Contains(violations[0].Message, "buildx") {
+			t.Errorf("%s: violations = %+v, err = %v", name, violations, err)
+		}
+	}
+
+	// Compose escapes the ${ in these two itself, a $ alone is only a $, and
+	// nothing outside the build goes through buildx, a secret's label included.
+	web := build(map[string]any{
+		"args":              map[string]any{"A": "$${HOME}"},
+		"dockerfile_inline": "FROM alpine\nRUN echo $${HOME}\n",
+		"labels":            map[string]any{"a": "x$$y"},
+	})
+	web["command"] = []any{"sh", "-c", "echo $${HOME}"}
+	web["build"].(map[string]any)["secrets"] = []any{map[string]any{"source": "s"}}
+	top := map[string]any{"secrets": map[string]any{"s": map[string]any{"file": filepath.Join(f.dir, "data", "s"), "labels": map[string]any{"a": "$${b}"}}}}
+	if violations, err := Check(config(t, web, top), "", f.rules); err != nil || len(violations) != 0 {
+		t.Errorf("allowed: violations = %+v, err = %v", violations, err)
+	}
+}
+
 // An include reached through a Source file is checked like the top file's.
 func TestIncludeInsideASourceFile(t *testing.T) {
 	f := newFixture(t)
@@ -378,6 +537,9 @@ func TestIncludeInsideASourceFile(t *testing.T) {
 	}
 	write("src/a.yml", "include:\n  - path: b.yml\n    env_file: /var/lib/relist-panel/.composes/2/.env\n")
 	write("src/ok.yml", "include: [c.yml]\nservices: {x: {extends: {file: d.yml, service: x}}}\n")
+	write("src/b.yml", plainYAML)
+	write("src/c.yml", plainYAML)
+	write("src/d.yml", plainYAML)
 	raw := config(t, map[string]any{"image": "nginx"}, nil)
 	if violations, _ := Check(raw, "include: [src/a.yml]\nservices: {web: {image: nginx}}", f.rules); len(violations) == 0 {
 		t.Fatal("a nested include reading another Compose's .env passed")
@@ -510,5 +672,463 @@ func TestPolicyAllowsDbNameOffSharedNetwork(t *testing.T) {
 	raw, _ = json.Marshal(top)
 	if violations, err := Check(raw, "", f.rules); err != nil || len(violations) != 0 {
 		t.Fatalf("near misses: violations = %+v, err = %v", violations, err)
+	}
+}
+
+// buildx takes a context for an address only in the spellings it can fetch.
+// Any other it cleans and opens as a directory, below the panel's own working
+// directory when it is not absolute.
+func TestAContextThatIsNotSurelyFetchedIsCheckedAsAPath(t *testing.T) {
+	f := newFixture(t)
+	src := filepath.Join(f.dir, "src")
+	named := func(value string) map[string]any {
+		return map[string]any{"context": src, "additional_contexts": map[string]any{"x": value}}
+	}
+	for _, value := range []string{
+		"cwd:///etc",
+		"cwd://" + src,
+		f.dir + "/x://../../2",
+		src + "/x://y",
+		"x://../etc",
+		"git@foo/../etc",
+		"github.com/../../etc",
+		"git://%zz/../../etc",
+		"ssh://%zz/../../etc",
+		"HTTPS://../../etc",
+		"service:/../etc",
+		"docker-image:/../etc",
+		"git@foo/..",
+		"git@/..",
+		"git@foo#/../../etc",
+	} {
+		for place, build := range map[string]map[string]any{"context": {"context": value}, "additional context": named(value)} {
+			if place == "additional context" && strings.HasPrefix(value, "service:") {
+				continue // Compose looks for a Service of that name
+			}
+			if violations, err := Check(config(t, map[string]any{"build": build}, nil), "", f.rules); err != nil || len(violations) != 1 {
+				t.Errorf("%s %s: violations = %+v, err = %v, want one", place, value, violations, err)
+			}
+		}
+	}
+	// As the build's own context buildx reads this one as a directory.
+	if violations, _ := Check(config(t, map[string]any{"build": map[string]any{"context": "docker-image://../../etc"}}, nil), "", f.rules); len(violations) != 1 {
+		t.Errorf("docker-image context: violations = %+v, want one", violations)
+	}
+	// Compose prints no context for an empty Variable, and buildx then takes
+	// its own working directory.
+	for _, build := range []map[string]any{{"context": ""}, {"dockerfile_inline": "FROM alpine"}, {"dockerfile": "/etc/passwd"}} {
+		violations, _ := Check(config(t, map[string]any{"build": build}, nil), "", f.rules)
+		if len(violations) != 1 || !strings.Contains(violations[0].Message, "context is empty") {
+			t.Errorf("%v: violations = %+v, want an empty context", build, violations)
+		}
+	}
+	// Compose leaves the Dockerfile's path alone next to a context with ://.
+	if violations, _ := Check(config(t, map[string]any{"build": map[string]any{"context": src + "/x://..", "dockerfile": "cwd:///etc/passwd"}}, nil), "", f.rules); len(violations) == 0 {
+		t.Error("a cwd:// Dockerfile next to a context with :// passes")
+	}
+
+	for _, value := range []string{
+		"https://github.com/example/app.git#main:sub",
+		"https://example.com/context.tar.gz",
+		"http://example.com/app.git",
+		"git://example.com/app.git",
+		"ssh://git@example.com:2222/app.git",
+		"git@github.com:example/app.git#v1",
+		"github.com/example/app",
+	} {
+		for place, build := range map[string]map[string]any{"context": {"context": value}, "additional context": named(value)} {
+			if violations, err := Check(config(t, map[string]any{"build": build}, nil), "", f.rules); err != nil || len(violations) != 0 {
+				t.Errorf("%s %s: violations = %+v, err = %v, want none", place, value, violations, err)
+			}
+		}
+	}
+	if violations, _ := Check(config(t, map[string]any{"build": named("oci-layout:///etc")}, nil), "", f.rules); len(violations) != 1 {
+		t.Errorf("an image layout outside: violations = %+v, want one", violations)
+	}
+	for _, value := range []string{"docker-image://alpine:3", "service:db", "target:db", "oci-layout://" + src + "/layout"} {
+		if violations, err := Check(config(t, map[string]any{"build": named(value)}, nil), "", f.rules); err != nil || len(violations) != 0 {
+			t.Errorf("additional context %s: violations = %+v, err = %v, want none", value, violations, err)
+		}
+	}
+}
+
+// The kernel takes a .. after a link from where the link leads. Compose
+// cleans a relative path as text, and leaves an absolute one as it is.
+func TestDotsAfterALinkAreFollowed(t *testing.T) {
+	f := newFixture(t)
+	other := filepath.Join(filepath.Dir(f.dir), "2")
+	for _, dir := range []string{filepath.Join(other, "data"), filepath.Join(f.dir, "data", "sub", "deep")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, target := range map[string]string{"out": filepath.Join(other, "data"), "in": "sub/deep"} {
+		if err := os.Symlink(target, filepath.Join(f.dir, "data", link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := filepath.Join(f.dir, "src")
+	places := func(path string) map[string][]byte {
+		file := map[string]any{"s": map[string]any{"file": path}}
+		use := []any{map[string]any{"source": "s"}}
+		return map[string][]byte{
+			"env_file":           config(t, map[string]any{"image": "nginx", "env_file": []any{map[string]any{"path": path}}}, nil),
+			"label_file":         config(t, map[string]any{"image": "nginx", "label_file": []any{path}}, nil),
+			"secret":             config(t, map[string]any{"image": "nginx", "secrets": use}, map[string]any{"secrets": file}),
+			"config":             config(t, map[string]any{"image": "nginx", "configs": use}, map[string]any{"configs": file}),
+			"bind":               config(t, map[string]any{"image": "nginx", "volumes": []any{bind(path)}}, nil),
+			"build secret":       config(t, map[string]any{"build": map[string]any{"context": src, "secrets": use}}, map[string]any{"secrets": file}),
+			"context":            config(t, map[string]any{"build": map[string]any{"context": path}}, nil),
+			"dockerfile":         config(t, map[string]any{"build": map[string]any{"context": src, "dockerfile": path}}, nil),
+			"additional context": config(t, map[string]any{"build": map[string]any{"context": src, "additional_contexts": map[string]any{"x": path}}}, nil),
+		}
+	}
+	data := f.dir + "/data/"
+	for _, path := range []string{data + "out/../.env", data + "in/../../sub/../out/../x", data + "sub/../out/.././x",
+		// These end at a link once cleaned as text, which dockerd and Compose do too.
+		data + "in/../out/x", data + "not-yet/../out/x", data + "not-yet/../out/../x"} {
+		for place, raw := range places(path) {
+			violations, err := Check(raw, "", f.rules)
+			if err != nil || len(violations) != 1 || !strings.Contains(violations[0].Message, "outside the Compose directory") {
+				t.Errorf("%s %s: violations = %+v, err = %v", place, path, violations, err)
+			}
+		}
+	}
+	// Nor may they lead to the panel's own files, to the whole directory, or
+	// past a link that cannot be followed.
+	for link, target := range map[string]string{"up": "../src", "dead": "/not/here"} {
+		if err := os.Symlink(target, filepath.Join(f.dir, "data", link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, want := range map[string]map[string]string{
+		data + "up/../.ssh/id":                   {"env_file": "own files", "bind": "own files", "additional context": "own files"},
+		data + "up/../sets":                      {"bind": "own files", "additional context": "own files"},
+		data + "up/../.deployment-sources/9/src": {"bind": "own files", "additional context": "own files"},
+		data + "up/..":                           {"env_file": "whole Compose directory", "bind": "own files", "build secret": "whole Compose directory"},
+		data + "dead/../x":                       {"env_file": "cannot follow", "bind": "cannot follow", "context": "cannot follow"},
+	} {
+		all := places(path)
+		for place, message := range want {
+			violations, err := Check(all[place], "", f.rules)
+			if err != nil || len(violations) != 1 || !strings.Contains(violations[0].Message, message) {
+				t.Errorf("%s %s: violations = %+v, err = %v, want %q", place, path, violations, err, message)
+			}
+		}
+	}
+	// Dots that stay inside, after a link or not, are no reason to refuse.
+	for _, path := range []string{data + "in/../file", data + "sub/../file", data + "not-yet/../file", data + "//./file"} {
+		for place, raw := range places(path) {
+			if violations, err := Check(raw, "", f.rules); err != nil || len(violations) != 0 {
+				t.Errorf("%s %s: violations = %+v, err = %v, want none", place, path, violations, err)
+			}
+		}
+	}
+	// A Dockerfile next to its context is written with dots.
+	web := map[string]any{"build": map[string]any{"context": src + "/app", "dockerfile": "../docker/Dockerfile"}}
+	if violations, err := Check(config(t, web, nil), "", f.rules); err != nil || len(violations) != 0 {
+		t.Errorf("dockerfile next to the context: violations = %+v, err = %v, want none", violations, err)
+	}
+}
+
+// Compose writes a build's secret as the text id=...,type=file,src=..., and
+// buildx reads it as CSV, where the last src counts.
+func TestABuildSecretCannotNameAnotherFile(t *testing.T) {
+	f := newFixture(t)
+	data := filepath.Join(f.dir, "data")
+	check := func(file string, use map[string]any, builds bool) []Violation {
+		t.Helper()
+		use["source"] = "s"
+		web := map[string]any{"image": "relist-c1-web", "secrets": []any{use}}
+		if builds {
+			web = map[string]any{"image": "relist-c1-web", "build": map[string]any{"context": filepath.Join(f.dir, "src"), "secrets": []any{use}}}
+		}
+		violations, err := Check(config(t, web, map[string]any{"secrets": map[string]any{"s": map[string]any{"file": file}}}), "", f.rules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return violations
+	}
+	for _, name := range []string{"x,src=/etc/passwd", `x"`, "x\n", "x\ry"} {
+		if violations := check(data+"/"+name, map[string]any{}, true); len(violations) != 1 {
+			t.Errorf("file %q: violations = %+v, want one", name, violations)
+		}
+		if violations := check(data+"/x", map[string]any{"target": name}, true); len(violations) != 1 {
+			t.Errorf("target %q: violations = %+v, want one", name, violations)
+		}
+	}
+	if violations := check(data+"/x", map[string]any{"target": "npm token=1"}, true); len(violations) != 0 {
+		t.Errorf("an ordinary build secret: violations = %+v, want none", violations)
+	}
+	// A running Container gets its secret as a bind, not through that text.
+	if violations := check(data+"/a,b", map[string]any{}, false); len(violations) != 0 {
+		t.Errorf("a service's secret: violations = %+v, want none", violations)
+	}
+}
+
+// Compose binds config.File for a config with neither content nor environment,
+// and with no file either that is its own working directory. An Editor's empty
+// Variable leaves such a config behind.
+func TestAnEmptyConfigIsRefused(t *testing.T) {
+	f := newFixture(t)
+	for _, key := range []string{"configs", "secrets"} {
+		use := map[string]any{key: []any{map[string]any{"source": "c"}}}
+		check := func(def map[string]any) []Violation {
+			t.Helper()
+			violations, err := Check(config(t, use, map[string]any{key: map[string]any{"c": def}}), "", f.rules)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return violations
+		}
+		for _, def := range []map[string]any{
+			{"name": "relist-c1_c"},
+			{"name": "relist-c1_c", "file": ""},
+			{"name": "relist-c1_c", "content": "", "environment": ""},
+		} {
+			if got := check(def); len(got) != 1 || !strings.Contains(got[0].Message, "c is empty") {
+				t.Errorf("%s %v: violations = %+v, want an empty one", key, def, got)
+			}
+		}
+		for _, def := range []map[string]any{
+			{"name": "relist-c1_c", "content": "hello"},
+			{"name": "relist-c1_c", "file": filepath.Join(f.dir, "src", "c.conf")},
+			{"name": "c", "external": true}, // Compose refuses it itself
+		} {
+			if got := check(def); len(got) != 0 {
+				t.Errorf("%s %v: violations = %+v, want none", key, def, got)
+			}
+		}
+	}
+	// One that no Service uses is never mounted.
+	unused := map[string]any{"configs": map[string]any{"c": map[string]any{"name": "relist-c1_c"}}}
+	if got, _ := Check(config(t, map[string]any{"image": "nginx"}, unused), "", f.rules); len(got) != 0 {
+		t.Errorf("an unused config: violations = %+v, want none", got)
+	}
+}
+
+// buildx reads <dockerfile>.rego in the panel's own Container, through a link
+// too, and tells the lines it cannot parse in the build log.
+func TestABuildPolicyFileMayNotLeadOutside(t *testing.T) {
+	f := newFixture(t)
+	src := filepath.Join(f.dir, "src")
+	outside := filepath.Join(filepath.Dir(f.dir), "2", ".env")
+	link := func(target, name string) {
+		t.Helper()
+		if err := os.Symlink(target, filepath.Join(src, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, file := range []string{outside, filepath.Join(f.dir, ".env"), filepath.Join(src, "rules"), filepath.Join(src, "plain.rego")} {
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte("package docker"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link(outside, "out.rego")
+	link("../.env", "own.rego")
+	link("/no/such/place", "dead.rego")
+	link("rules", "inside.rego")
+	check := func(build map[string]any) []Violation {
+		t.Helper()
+		violations, err := Check(config(t, map[string]any{"build": build}, nil), "", f.rules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return violations
+	}
+	for dockerfile, want := range map[string]string{
+		"out":        "outside the Compose directory",
+		src + "/out": "outside the Compose directory",
+		"../src/out": "outside the Compose directory",
+		"own":        "own files",
+		"dead":       "cannot follow",
+		"inside":     "",
+		"plain":      "",
+		"none":       "",
+	} {
+		got := check(map[string]any{"context": src, "dockerfile": dockerfile})
+		if want == "" && len(got) != 0 || want != "" && (len(got) != 1 || !strings.Contains(got[0].Message, "build policy") || !strings.Contains(got[0].Message, want)) {
+			t.Errorf("dockerfile %s: violations = %+v, want %q", dockerfile, got, want)
+		}
+	}
+
+	// buildx takes dockerfile when there is no Dockerfile, and Dockerfile when
+	// none is named.
+	link(outside, "dockerfile.rego")
+	for _, build := range []map[string]any{{"context": src, "dockerfile": "Dockerfile"}, {"context": src}} {
+		if got := check(build); len(got) != 1 || !strings.Contains(got[0].Message, "dockerfile.rego is outside") {
+			t.Errorf("%v: violations = %+v, want dockerfile.rego outside", build, got)
+		}
+	}
+	// An inline Dockerfile is a file of buildx's own, with nothing beside it.
+	if got := check(map[string]any{"context": src, "dockerfile_inline": "FROM alpine"}); len(got) != 0 {
+		t.Errorf("inline: violations = %+v, want none", got)
+	}
+
+	// Compose takes the last name of an absolute path a second time when a
+	// slash follows it, so <src>/out/ is <src>/out/out.
+	for _, dockerfile := range []string{src + "/out/", src + "/x/..", src + "/."} {
+		if got := check(map[string]any{"context": src, "dockerfile": dockerfile}); len(got) != 1 || !strings.Contains(got[0].Message, "does not end in the name of a file") {
+			t.Errorf("dockerfile %s: violations = %+v, want one on its last name", dockerfile, got)
+		}
+	}
+}
+
+// buildx fetches the context, but opens an absolute Dockerfile, and the
+// policy file beside it, on the panel's side.
+func TestTheDockerfileOfAFetchedContextIsChecked(t *testing.T) {
+	f := newFixture(t)
+	src := filepath.Join(f.dir, "src")
+	outside := filepath.Join(filepath.Dir(f.dir), "2")
+	f.put(t, "../2/.env", "A=1\n")
+	f.put(t, "../2/x.rego", "package docker\n")
+	f.link(t, outside, "src/out")
+	f.link(t, outside+"/x.rego", "src/own.rego")
+	for _, context := range []string{"https://github.com/example/app.git", "git@github.com:example/app.git", "https://example.com/app.tar.gz"} {
+		for dockerfile, want := range map[string]string{
+			outside + "/.env":                 "outside the Compose directory",
+			src + "/out/.env":                 "outside the Compose directory",
+			src + "/own":                      "build policy",
+			src + "/":                         "does not end in the name of a file",
+			"cwd://" + outside + "/.env":      "neither a path nor an address",
+			"cwd://Dockerfile":                "neither a path nor an address",
+			"file://" + outside + "/.env":     "neither a path nor an address",
+			"../../../" + src + "/out/.env":   "leads out of",
+			"https://example.com/../../a/b":   "leads out of",
+			"":                                "",
+			"Dockerfile":                      "",
+			"docker/prod..old/Dockerfile":     "",
+			src + "/Dockerfile":               "",
+			"https://example.com/Dockerfile":  "",
+			"http://example.com/a/Dockerfile": "",
+		} {
+			build := map[string]any{"context": context}
+			if dockerfile != "" {
+				build["dockerfile"] = dockerfile
+			}
+			violations, err := Check(config(t, map[string]any{"build": build}, nil), "", f.rules)
+			if err != nil || want == "" && len(violations) != 0 || want != "" && (len(violations) != 1 || !strings.Contains(violations[0].Message, want)) {
+				t.Errorf("%s with %s: violations = %+v, err = %v, want %q", context, dockerfile, violations, err, want)
+			}
+		}
+	}
+}
+
+// Compose runs a job's Container too, and grows such keys.
+func TestATopLevelKeyThePolicyDoesNotKnowIsRefused(t *testing.T) {
+	f := newFixture(t)
+	for key, value := range map[string]any{
+		"jobs":   map[string]any{"j": map[string]any{"image": "x", "privileged": true}},
+		"models": map[string]any{"m": map[string]any{"model": "ai/x"}},
+		"later":  "x",
+	} {
+		violations, err := Check(config(t, map[string]any{"image": "nginx"}, map[string]any{key: value}), "", f.rules)
+		if err != nil || len(violations) != 1 || violations[0].Message != key+" is not a key the policy knows" {
+			t.Errorf("%s: violations = %+v, err = %v, want one", key, violations, err)
+		}
+	}
+	known := map[string]any{"networks": map[string]any{}, "volumes": nil, "configs": map[string]any{}, "secrets": map[string]any{}, "x-mine": map[string]any{"a": 1}, "jobs": map[string]any{}}
+	if violations, err := Check(config(t, map[string]any{"image": "nginx"}, known), "", f.rules); err != nil || len(violations) != 0 {
+		t.Errorf("known keys: violations = %+v, err = %v, want none", violations, err)
+	}
+}
+
+// buildx reads a cache entry as CSV, with its keys in any case.
+func TestALocalBuildCacheIsRefusedHoweverItIsWritten(t *testing.T) {
+	f := newFixture(t)
+	for _, key := range []string{"cache_from", "cache_to"} {
+		for entry, want := range map[string]string{
+			"type=local,src=/x":                      "build " + key + " of type local is not allowed",
+			"TYPE=local,src=/x":                      "build " + key + " of type local is not allowed",
+			"src=/x,Type=local":                      "build " + key + " of type local is not allowed",
+			"type=registry,type=local,src=/x":        "build " + key + " of type local is not allowed",
+			`"type=local",src=/x`:                    "the policy cannot read",
+			`"ty""pe=local"`:                         "the policy cannot read",
+			"type=registry\ntype=local":              "the policy cannot read",
+			"type=later,src=/x":                      "of a type the policy does not know",
+			"src=/x":                                 "of a type the policy does not know",
+			"registry.example.com/app:cache":         "",
+			"type=registry,ref=r.example.com/a:c":    "",
+			"TYPE=registry,ref=r/a,mode=max":         "",
+			"type=inline":                            "",
+			"type=gha,scope=a":                       "",
+			"type=s3,region=a,bucket=b,name=local":   "",
+			"type=azblob,name=a,account_url=https:x": "",
+			"type=registry,ref=r/type=local":         "",
+		} {
+			web := map[string]any{"build": map[string]any{"context": filepath.Join(f.dir, "src"), key: []any{entry}}}
+			violations, err := Check(config(t, web, nil), "", f.rules)
+			if err != nil || want == "" && len(violations) != 0 || want != "" && (len(violations) != 1 || !strings.Contains(violations[0].Message, want)) {
+				t.Errorf("%s %q: violations = %+v, err = %v, want %q", key, entry, violations, err, want)
+			}
+		}
+	}
+}
+
+// buildx cuts the digest and the tag off an image layout before it opens it.
+func TestAnImageLayoutIsCheckedWithoutItsTag(t *testing.T) {
+	f := newFixture(t)
+	src := filepath.Join(f.dir, "src")
+	digest := "@sha256:" + strings.Repeat("a", 64)
+	for layout, want := range map[string]string{
+		"/etc":                          "outside the Compose directory",
+		"/etc:v1":                       "outside the Compose directory",
+		"/etc" + digest:                 "outside the Compose directory",
+		"/etc:/.." + src:                "is not an image layout",
+		"/etc:v1/../.." + src:           "is not an image layout",
+		"/etc@x/../.." + src:            "is not an image layout",
+		src + ":a:b":                    "is not an image layout",
+		src + "@sha256:x":               "is not an image layout",
+		src + ":":                       "is not an image layout",
+		src + digest + ":v1":            "is not an image layout",
+		src + "/../..":                  "outside the Compose directory",
+		"src":                           "not an absolute path",
+		src + "/layout":                 "",
+		src + "/layout:v1.0":            "",
+		src + "/layout" + digest:        "",
+		src + "/layout:latest" + digest: "",
+	} {
+		web := map[string]any{"build": map[string]any{"context": src, "additional_contexts": map[string]any{"x": "oci-layout://" + layout}}}
+		violations, err := Check(config(t, web, nil), "", f.rules)
+		if err != nil || want == "" && len(violations) != 0 || want != "" && (len(violations) != 1 || !strings.Contains(violations[0].Message, want)) {
+			t.Errorf("%s: violations = %+v, err = %v, want %q", layout, violations, err, want)
+		}
+	}
+}
+
+// buildx writes every string in Unicode's composed form (NFC) before it opens
+// a path: the Kelvin sign becomes a K, which may be a link to anywhere.
+func TestABuildPathThatBuildxWouldRenameIsRefused(t *testing.T) {
+	f := newFixture(t)
+	src := filepath.Join(f.dir, "src")
+	f.put(t, "src/\u212a/Dockerfile", "FROM alpine\n")
+	f.link(t, "\u212a", "src/link")
+	const renamed = "a character in its name that buildx would replace"
+	secret := map[string]any{"secrets": map[string]any{"s": map[string]any{"file": src + "/\u212a/key"}}}
+	for name, c := range map[string]struct {
+		build map[string]any
+		want  string
+	}{
+		"context":               {map[string]any{"context": src + "/\u212a", "dockerfile_inline": "FROM alpine"}, renamed},
+		"dockerfile":            {map[string]any{"context": src, "dockerfile": "\u212a/Dockerfile"}, renamed},
+		"dockerfile, link":      {map[string]any{"context": src, "dockerfile": "link/Dockerfile"}, renamed},
+		"additional context":    {map[string]any{"context": src, "additional_contexts": map[string]any{"x": src + "/e\u0301"}}, renamed},
+		"image layout":          {map[string]any{"context": src, "additional_contexts": map[string]any{"x": "oci-layout://" + src + "/\u212a:v1"}}, renamed},
+		"secret":                {map[string]any{"context": src, "secrets": []any{map[string]any{"source": "s"}}}, renamed},
+		"composed":              {map[string]any{"context": src + "/\u00e9 \u0e17\u0e35\u0e48\u0e2d\u0e22\u0e39\u0e48 \u65e5\u672c", "dockerfile_inline": "FROM alpine"}, ""},
+		"not a path of its own": {map[string]any{"context": src, "args": map[string]any{"A": "\u212a"}}, ""},
+	} {
+		violations, err := Check(config(t, map[string]any{"build": c.build}, secret), "", f.rules)
+		if err != nil || c.want == "" && len(violations) != 0 || c.want != "" && (len(violations) != 1 || !strings.Contains(violations[0].Message, c.want)) {
+			t.Errorf("%s: violations = %+v, err = %v, want %q", name, violations, err, c.want)
+		}
+	}
+	// A bind is dockerd's, which opens the name as it is.
+	web := map[string]any{"image": "nginx", "volumes": []any{bind(src + "/\u212a")}}
+	if violations, _ := Check(config(t, web, nil), "", f.rules); len(violations) != 0 {
+		t.Errorf("bind: violations = %+v, want none", violations)
 	}
 }

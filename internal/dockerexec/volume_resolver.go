@@ -143,7 +143,7 @@ func (r *VolumeResolver) RemoveVolume(ctx context.Context, name string) error {
 func (r *VolumeResolver) run(ctx context.Context, argv []string, stdout *bytes.Buffer) error {
 	var stderr bytes.Buffer
 	if err := r.runDocker(ctx, argv, nil, stdout, &stderr); err != nil {
-		return fmt.Errorf("docker %s: %w: %s", strings.Join(argv, " "), err, strings.TrimSpace(stderr.String()))
+		return fmt.Errorf("docker %s: %w: %s", strings.Join(argv, " "), err, withoutEnvLines(strings.TrimSpace(stderr.String())))
 	}
 	return nil
 }

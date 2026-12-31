@@ -190,3 +190,36 @@ func TestAcceptInviteSaysWhetherTheUserIsAnAdmin(t *testing.T) {
 		}
 	}
 }
+
+// Hashing a password costs a CPU a good while, so anyone who can post to the
+// route must not be able to ask for it: the link is checked first.
+func TestAcceptInviteHashesOnlyForAUsableLink(t *testing.T) {
+	f := newUserFixture(t)
+	hashes := 0
+	hash := f.service.hashPassword
+	f.service.hashPassword = func(password []byte, cost int) ([]byte, error) {
+		hashes++
+		return hash(password, cost)
+	}
+
+	expectInvalidLink(t, f, http.MethodPost, "never-issued")
+	expired := f.invite(t)
+	f.now = f.now.Add(365 * 24 * time.Hour)
+	expectInvalidLink(t, f, http.MethodPost, expired)
+	if hashes != 0 {
+		t.Fatalf("%d hashes for links that do not work, want none", hashes)
+	}
+
+	response := f.serveAs(t, owner, http.MethodPost, "/api/users/2/reset", nil)
+	if response.Code != http.StatusOK && response.Code != http.StatusCreated {
+		t.Fatalf("reissue = %d %s", response.Code, response.Body.String())
+	}
+	token := decodeBody(t, response)["token"].(string)
+	if accepted := f.do(http.MethodPost, "/api/invites/"+token, "", map[string]string{"password": newPassword}); accepted.Code != http.StatusOK {
+		t.Fatalf("accept = %d %s", accepted.Code, accepted.Body.String())
+	}
+	expectInvalidLink(t, f, http.MethodPost, token)
+	if hashes != 1 {
+		t.Fatalf("%d hashes, want the one of the link that worked", hashes)
+	}
+}
